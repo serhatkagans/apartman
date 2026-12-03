@@ -1,5 +1,8 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { IncomeExpenseChart, Legend } from '../components/charts'
+import { addMonths, currentPeriod } from '../lib/format'
+import type { MonthRow } from '../lib/report'
 import './landing.css'
 
 /* ---------- küçük SVG ikon seti ---------- */
@@ -36,15 +39,12 @@ const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ b
 
 /* ---------- içerik ---------- */
 
-const FEATURES: { icon: keyof typeof I; title: string; text: string }[] = [
-  { icon: 'layers', title: 'Çoklu bina yönetimi', text: 'Yönettiğiniz tüm apartman, site ve rezidansları tek hesaptan izleyin. Her binanın aidatı, kasası ve borçluları ayrı tutulur.' },
-  { icon: 'wallet', title: 'Aidat ve ek ödeme', text: 'Aidatı ya da çatı onarımı gibi ek ödemeleri tek tıkla tüm dairelere işleyin. Binaya göre sabit tutar ya da arsa payına göre dağıtım.' },
-  { icon: 'alert', title: 'Gecikme tazminatı', text: 'Kat Mülkiyeti Kanunu md. 20’deki aylık %5 oranıyla gecikme tazminatı otomatik işler. Oranı ve yöntemi her bina için ayrı belirleyin.' },
-  { icon: 'file', title: 'Ekstre ve makbuz', text: 'Her dairenin borç-alacak hareketleri ve yürüyen bakiyesi tek sayfada. Her tahsilat için yazdırılabilir makbuz.' },
-  { icon: 'message', title: 'Borçlu takibi & hatırlatma', text: 'Tüm binalardaki borçluları tek listede görün. Tek tıkla hazır WhatsApp hatırlatma mesajı gönderin.' },
-  { icon: 'chart', title: 'Gelir-gider & kasa', text: 'Tahsilat ve giderleri kategorilere göre kaydedin. Aylık kasa özeti ve devreden bakiye otomatik çıkar.' },
-  { icon: 'phone', title: 'Sakin ekranı', text: 'Sakinler telefondan borcunu, binanın gelir-gider ve kasa grafiklerini görür, tek binaya ya da tüm portföye yayınladığınız duyuruları anında bildirim olarak alır, talep açar.' },
-  { icon: 'wrench', title: 'Arıza & talep takibi', text: 'Sakin taleplerini kaydedin, önceliklendirin ve “açık / işlemde / kapandı” olarak takip edin.' },
+const BENTO_SMALL: { icon: keyof typeof I; title: string; text: string }[] = [
+  { icon: 'layers', title: 'Çoklu bina yönetimi', text: 'Yönettiğiniz tüm apartman, site ve rezidanslar tek hesapta. Her binanın aidatı, kasası ve borçluları ayrı tutulur.' },
+  { icon: 'message', title: 'Borçlu takibi ve hatırlatma', text: 'Tüm binalardaki borçlular tek listede. Tek tıkla hazır WhatsApp hatırlatma mesajı.' },
+  { icon: 'file', title: 'Ekstre ve makbuz', text: 'Her dairenin borç-alacak hareketleri tek sayfada. Her tahsilat için yazdırılabilir makbuz.' },
+  { icon: 'chart', title: 'Gelir-gider ve kasa', text: 'Tahsilat ve giderleri kategorilere göre kaydedin; aylık kasa özeti ve devreden bakiye kendiliğinden çıkar.' },
+  { icon: 'wrench', title: 'Arıza ve talep takibi', text: 'Sakin taleplerini kaydedin, önceliklendirin, “açık / işlemde / kapandı” olarak izleyin.' },
 ]
 
 const STEPS = [
@@ -76,10 +76,10 @@ const AUDIENCE: { icon: keyof typeof I; title: string; text: string; items: stri
 ]
 
 const ROADMAP: { icon: keyof typeof I; title: string; text: string }[] = [
-  { icon: 'card', title: 'Online aidat ödeme', text: 'Kredi kartı ile ödeme; tahsilat otomatik olarak daireye işlenir.' },
-  { icon: 'bank', title: 'Banka entegrasyonu', text: 'Hesap hareketleri çekilir, havaleler açıklamadan daireyle eşleştirilir.' },
-  { icon: 'message', title: 'SMS & push bildirim', text: 'Duyurular ve borç hatırlatmaları SMS ve telefon bildirimi olarak da gönderilir.' },
-  { icon: 'users', title: 'Rol bazlı erişim', text: 'Firma yöneticisi, bina yöneticisi, denetçi ve sakin için ayrı yetkiler.' },
+  { icon: 'card', title: 'Online aidat ödeme', text: 'Kredi kartıyla ödeme, tahsilat otomatik işlenir.' },
+  { icon: 'bank', title: 'Banka entegrasyonu', text: 'Havaleler açıklamadan daireyle eşleştirilir.' },
+  { icon: 'message', title: 'SMS ve push bildirim', text: 'Duyuru ve hatırlatmalar telefona da gider.' },
+  { icon: 'users', title: 'Rol bazlı erişim', text: 'Firma, bina yöneticisi, denetçi için ayrı yetki.' },
 ]
 
 const PLANS = [
@@ -116,74 +116,126 @@ const FAQ = [
   ['Verilerimi Excel’e aktarabilir miyim?', 'Borçlu listesi, tahsilatlar ve giderler tek tıkla Excel’de açılabilen dosya olarak indirilebilir.'],
 ]
 
-/* ---------- bölümler ---------- */
+/* Önizlemedeki örnek veriler: gerçek panel bileşenleriyle çizilir */
+const PREVIEW_ROWS: MonthRow[] = (() => {
+  const inc = [412, 438, 421, 455, 447, 468, 286]
+  const exp = [318, 301, 342, 297, 310, 305, 122]
+  const cur = currentPeriod()
+  let bal = 640_000
+  return inc.map((v, i) => {
+    const income = v * 1000
+    const expense = exp[i] * 1000
+    bal += income - expense
+    return { period: addMonths(cur, i - 6), income, expense, charged: income * 1.06, chargedDue: income * 1.06, balance: bal }
+  })
+})()
 
-function Section({ id, eyebrow, title, sub, children, alt }: { id?: string; eyebrow?: string; title: string; sub?: string; children: ReactNode; alt?: boolean }) {
+const PREVIEW_NAV: [keyof typeof I, string][] = [
+  ['chart', 'Genel Bakış'],
+  ['building', 'Binalar & Siteler'],
+  ['alert', 'Borçlu Listesi'],
+  ['wallet', 'Tahsilatlar'],
+  ['file', 'Giderler'],
+  ['megaphone', 'Duyurular'],
+  ['wrench', 'Arıza & Talepler'],
+]
+
+/* ---------- parçalar ---------- */
+
+function SectionHead({ eyebrow, title, sub, left }: { eyebrow?: string; title: string; sub?: string; left?: boolean }) {
   return (
-    <section id={id} className={`lp-section ${alt ? 'alt' : ''}`}>
-      <div className="lp-wrap">
-        <div className="lp-section-head">
-          {eyebrow && <span className="lp-eyebrow">{eyebrow}</span>}
-          <h2>{title}</h2>
-          {sub && <p>{sub}</p>}
-        </div>
-        {children}
-      </div>
-    </section>
+    <div className={`lp-head ${left ? 'left' : ''}`}>
+      {eyebrow && <span className="lp-eyebrow">{eyebrow}</span>}
+      <h2>{title}</h2>
+      {sub && <p>{sub}</p>}
+    </div>
   )
 }
 
-function HeroMockup() {
-  const bars = [62, 74, 58, 81, 69, 88, 92]
+/** Açılıştaki ürün önizlemesi: panelin gerçek stat, grafik ve liste bileşenleri, örnek veriyle. */
+function ProductPreview() {
   return (
-    <div className="mock" aria-hidden>
-      <div className="mock-bar">
-        <span /><span /><span />
-        <div className="mock-url">yonetpro · Genel Bakış</div>
+    <div className="pv">
+      <div className="pv-bar" aria-hidden>
+        <i /><i /><i />
+        <span>yonetpro · Genel Bakış</span>
       </div>
-      <div className="mock-body">
-        <div className="mock-side">
-          <div className="mock-logo">Y</div>
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div key={i} className={`mock-nav ${i === 1 ? 'on' : ''}`} />
+      <div className="pv-body">
+        <aside className="pv-side" aria-hidden>
+          <div className="pv-brand"><span className="lp-logo">Y</span> YönetPro</div>
+          {PREVIEW_NAV.map(([icon, label], i) => (
+            <div key={label} className={`pv-nav ${i === 0 ? 'on' : ''}`}>
+              <Icon name={icon} size={16} /> {label}
+            </div>
           ))}
-        </div>
-        <div className="mock-main">
-          <div className="mock-kpis">
-            <div><small>Bina / Daire</small><b>12 / 486</b></div>
-            <div><small>Bu ay tahsilat</small><b className="g">₺1.284.500</b></div>
-            <div><small>Vadesi geçmiş</small><b className="r">₺96.240</b></div>
+        </aside>
+        <div className="pv-main">
+          <div className="pv-stats">
+            <div className="stat"><div className="stat-label">Yönetilen bina / daire</div><div className="stat-value">12 / 486</div></div>
+            <div className="stat"><div className="stat-label">Bu ay tahsilat</div><div className="stat-value">₺286.000,00</div></div>
+            <div className="stat"><div className="stat-label">Vadesi geçmiş alacak</div><div className="stat-value bad">₺96.240,00</div></div>
+            <div className="stat"><div className="stat-label">Toplam kasa</div><div className="stat-value">₺1.572.000,00</div></div>
           </div>
-          <div className="mock-chart">
-            <small>Aylık tahsilat oranı</small>
-            <div className="mock-bars">
-              {bars.map((h, i) => (
-                <div key={i} style={{ height: `${h}%` }} />
-              ))}
+          <div className="pv-grid">
+            <div className="card">
+              <div className="card-head">
+                <h2>Portföy gelir ve gider</h2>
+                <Legend items={[['Gelir (tahsilat)', 'var(--series-1)'], ['Gider', 'var(--series-2)']]} />
+              </div>
+              <IncomeExpenseChart rows={PREVIEW_ROWS} height={220} />
+            </div>
+            <div className="card pv-attn" aria-hidden>
+              <div className="card-head"><h2>Dikkat gerektirenler</h2></div>
+              <ul className="attn">
+                {[
+                  ['Deniz Residence · Daire 15', 'en eski vade 05.06', '₺21.140,00'],
+                  ['Yeşilvadi Sitesi · B Blok - 4', 'en eski vade 15.07', '₺19.055,53'],
+                  ['Güneş Apartmanı · Daire 9', 'en eski vade 10.06', '₺10.495,00'],
+                ].map(([n, d, v]) => (
+                  <li key={n}>
+                    <a>
+                      <div><b>{n}</b><span>{d}</span></div>
+                      <strong className="bad">{v}</strong>
+                    </a>
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
-          <div className="mock-table">
-            {[
-              ['Güneş Apartmanı', 94],
-              ['Yeşilvadi Sitesi', 88],
-              ['Deniz Residence', 79],
-            ].map(([n, p]) => (
-              <div key={n} className="mock-row">
-                <span>{n}</span>
-                <div className="mock-prog"><i style={{ width: `${p}%` }} /></div>
-                <em>%{p}</em>
-              </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function PhonePreview() {
+  const bars = [58, 72, 64, 80, 76, 90]
+  return (
+    <div className="ph" aria-hidden>
+      <div className="ph-top">
+        <div><b>Güneş Apartmanı</b><span>Daire 1 · Kat maliki</span></div>
+        <div className="ph-bell"><Icon name="megaphone" size={16} /><i>1</i></div>
+      </div>
+      <div className="ph-body">
+        <div className="ph-debt">
+          <span>Güncel borcunuz</span>
+          <b>₺1.500,00</b>
+          <small>Aralık aidatı · son ödeme 10.12</small>
+        </div>
+        <div className="ph-card">
+          <div className="ph-card-head"><b>Bina kasası</b><span>₺36.887,00</span></div>
+          <div className="ph-bars">
+            {bars.map((h, i) => (
+              <div key={i}><i style={{ height: `${h}%` }} /><i className="o" style={{ height: `${h * 0.62}%` }} /></div>
             ))}
           </div>
         </div>
-      </div>
-      <div className="mock-float">
-        <div className="mock-float-icon"><Icon name="check" size={16} /></div>
-        <div>
-          <b>Tahsilat alındı</b>
-          <small>A Blok · Daire 7 — ₺2.250</small>
+        <div className="ph-card">
+          <div className="ph-note"><em>Önemli</em><b>Olağan Kat Malikleri Kurulu</b></div>
+          <p>Toplantımız ayın son cumartesi günü saat 14:00’te yapılacaktır.</p>
         </div>
       </div>
+      <div className="ph-tabs"><span className="on">Özet</span><span>Borcum</span><span>Bina</span><span>Duyuru</span></div>
     </div>
   )
 }
@@ -196,23 +248,16 @@ function PortfolioMockup() {
     ['Çınar Konutları', 'Site', 64, '₺8.400', 96],
   ] as const
   return (
-    <div className="mock mock-flat" aria-hidden>
-      <div className="mock-table big">
-        <div className="mock-row head">
-          <span>Bina</span><span>Daire</span><span>Borç</span><span>Tahsilat</span>
+    <div className="pf" aria-hidden>
+      <div className="pf-row head"><span>Bina</span><span>Daire</span><span>Vadesi geçmiş</span><span>Tahsilat oranı</span></div>
+      {rows.map(([n, k, d, debt, p]) => (
+        <div key={n} className="pf-row">
+          <span><b>{n}</b><small>{k}</small></span>
+          <span>{d}</span>
+          <span className="r">{debt}</span>
+          <span className="pf-prog"><i><u style={{ width: `${p}%` }} className={p < 80 ? 'w' : ''} /></i><em>%{p}</em></span>
         </div>
-        {rows.map(([n, k, d, debt, p]) => (
-          <div key={n} className="mock-row">
-            <span><b>{n}</b><small>{k}</small></span>
-            <span>{d}</span>
-            <span className="r">{debt}</span>
-            <span className="mock-prog-wrap">
-              <div className="mock-prog"><i style={{ width: `${p}%` }} className={p < 80 ? 'w' : ''} /></div>
-              <em>%{p}</em>
-            </span>
-          </div>
-        ))}
-      </div>
+      ))}
     </div>
   )
 }
@@ -237,10 +282,10 @@ function DemoForm() {
     <form className="lp-form" onSubmit={submit}>
       <h3>Ücretsiz demo talep edin</h3>
       <div className="lp-form-grid">
-        <label>Ad soyad<input required name="name" /></label>
-        <label>Firma / site adı<input name="company" /></label>
-        <label>Telefon<input required name="phone" type="tel" /></label>
-        <label>E-posta<input required name="email" type="email" /></label>
+        <label>Ad soyad<input required name="name" autoComplete="name" /></label>
+        <label>Firma / site adı<input name="company" autoComplete="organization" /></label>
+        <label>Telefon<input required name="phone" type="tel" autoComplete="tel" /></label>
+        <label>E-posta<input required name="email" type="email" autoComplete="email" /></label>
         <label className="full">
           Yönettiğiniz bina sayısı
           <select name="size" defaultValue="1">
@@ -251,7 +296,7 @@ function DemoForm() {
           </select>
         </label>
       </div>
-      <button className="lp-btn primary block">Demo Talep Et</button>
+      <button className="lp-btn primary block lg">Demo Talep Et</button>
       <small className="lp-form-note">Bilgileriniz yalnızca sizinle iletişim kurmak için kullanılır.</small>
     </form>
   )
@@ -265,67 +310,71 @@ export default function Landing() {
   }
   const nav: [string, string][] = [
     ['ozellikler', 'Özellikler'],
+    ['sakin', 'Sakin Ekranı'],
     ['nasil', 'Nasıl Çalışır'],
-    ['kimler', 'Kimler İçin'],
     ['fiyat', 'Fiyatlar'],
     ['sss', 'SSS'],
   ]
 
   return (
     <div className="lp">
-      <header className="lp-header">
-        <div className="lp-wrap lp-header-in">
-          <button className="lp-brand" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
-            <span className="lp-logo">Y</span>
-            <span>YönetPro</span>
-          </button>
-          <nav className={`lp-nav ${menu ? 'open' : ''}`}>
-            {nav.map(([id, label]) => (
-              <button key={id} onClick={() => go(id)}>{label}</button>
-            ))}
-            <Link to="/sakin" className="lp-btn ghost mobile-only">Sakin Girişi</Link>
-            <Link to="/panel" className="lp-btn ghost mobile-only">Yönetici Girişi</Link>
-          </nav>
-          <div className="lp-header-cta">
-            <Link to="/sakin" className="lp-btn ghost">Sakin Girişi</Link>
-            <Link to="/panel" className="lp-btn ghost">Yönetici Girişi</Link>
-            <button className="lp-btn primary" onClick={() => go('demo')}>Demo Talep Et</button>
+      <div className="lp-dark">
+        <header className="lp-header">
+          <div className="lp-wrap lp-header-in">
+            <button className="lp-brand" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
+              <span className="lp-logo">Y</span>
+              <span>YönetPro</span>
+            </button>
+            <nav className={`lp-nav ${menu ? 'open' : ''}`}>
+              {nav.map(([id, label]) => (
+                <button key={id} onClick={() => go(id)}>{label}</button>
+              ))}
+              <Link to="/sakin" className="mobile-only">Sakin Girişi</Link>
+              <Link to="/panel" className="mobile-only">Yönetici Girişi</Link>
+            </nav>
+            <div className="lp-header-cta">
+              <Link to="/sakin" className="lp-btn text">Sakin Girişi</Link>
+              <Link to="/panel" className="lp-btn text">Yönetici Girişi</Link>
+              <button className="lp-btn primary" onClick={() => go('demo')}>Demo Talep Et</button>
+            </div>
+            <button className="lp-burger" onClick={() => setMenu(!menu)} aria-label="Menü" aria-expanded={menu}>
+              <span /><span /><span />
+            </button>
           </div>
-          <button className="lp-burger" onClick={() => setMenu(!menu)} aria-label="Menü">
-            <span /><span /><span />
-          </button>
-        </div>
-      </header>
+        </header>
 
-      {/* HERO */}
-      <section className="lp-hero">
-        <div className="lp-wrap lp-hero-in">
-          <div className="lp-hero-text">
-            <span className="lp-pill">Yönetim firmaları için bulut tabanlı yazılım</span>
+        {/* HERO */}
+        <section className="lp-hero">
+          <div className="lp-wrap">
+            <span className="lp-pill"><i /> Yönetim firmaları için aidat ve bina takip yazılımı</span>
             <h1>
               Tüm binalarınızın aidatı <span>tek panelde.</span>
             </h1>
-            <p>
-              Apartman, site ve rezidans yönetimini kolaylaştırın. Aidat tahakkuku, tahsilat, borçlu takibi, gecikme tazminatı ve
-              gelir-gider raporları — hepsi tek ekranda, her bina için ayrı ayrı.
+            <p className="lp-hero-sub">
+              Aidat tahakkuku, tahsilat, borçlu takibi, gecikme tazminatı ve gelir-gider raporları. Her bina kendi kuralıyla, hepsi
+              tek ekranda.
             </p>
             <div className="lp-hero-cta">
               <button className="lp-btn primary lg" onClick={() => go('demo')}>Demo Talep Et</button>
-              <Link to="/panel" className="lp-btn outline lg">Yönetici Girişi</Link>
+              <Link to="/panel" className="lp-btn glass lg">Paneli İnceleyin →</Link>
             </div>
             <ul className="lp-checks">
               <li><Icon name="check" size={16} /> Kurulum gerektirmez</li>
-              <li><Icon name="check" size={16} /> KMK uyumlu gecikme hesabı</li>
+              <li><Icon name="check" size={16} /> KMK md. 20’ye uygun gecikme hesabı</li>
               <li><Icon name="check" size={16} /> Excel’e aktarım</li>
             </ul>
           </div>
-          <HeroMockup />
-        </div>
-      </section>
+        </section>
+      </div>
+
+      <div className="lp-wrap lp-pv-wrap">
+        <ProductPreview />
+        <p className="lp-pv-note">Panelin gerçek bileşenleri, örnek verilerle. Grafiğin üzerine gelerek deneyin.</p>
+      </div>
 
       {/* KISA DEĞERLER */}
-      <div className="lp-strip">
-        <div className="lp-wrap lp-strip-in">
+      <div className="lp-wrap">
+        <div className="lp-strip">
           <div><b>Sınırsız</b><span>bina ve site</span></div>
           <div><b>3 yöntem</b><span>aidat dağıtımı</span></div>
           <div><b>%5 / ay</b><span>otomatik gecikme hesabı</span></div>
@@ -334,28 +383,62 @@ export default function Landing() {
       </div>
 
       {/* ÖZELLİKLER */}
-      <Section id="ozellikler" eyebrow="Özellikler" title="Bina yönetiminin ihtiyaç duyduğu her şey" sub="Defter, Excel ve dağınık mesajlar yerine tek, düzenli bir sistem.">
-        <div className="lp-features">
-          {FEATURES.map((f) => (
-            <div key={f.title} className="lp-feature">
-              <div className="lp-feature-icon"><Icon name={f.icon} /></div>
-              <h3>{f.title}</h3>
-              <p>{f.text}</p>
-            </div>
-          ))}
+      <section id="ozellikler" className="lp-section">
+        <div className="lp-wrap">
+          <SectionHead eyebrow="Özellikler" title="Bina yönetiminin ihtiyaç duyduğu her şey" sub="Defter, Excel ve dağınık mesajlar yerine tek, düzenli bir sistem." />
+          <div className="lp-bento">
+            <article className="lp-tile big">
+              <div className="lp-tile-text">
+                <div className="lp-ico"><Icon name="wallet" /></div>
+                <h3>Aidat ve ek ödeme, binanın kendi kuralıyla</h3>
+                <p>Bazı binalar sabit aidat alır, bazıları arsa payını gözetir. Yöntemi bina bazında seçin; aidatı ya da çatı onarımı gibi ek ödemeleri tek tıkla tüm dairelere işleyin.</p>
+              </div>
+              <div className="lp-demo" aria-hidden>
+                <div className="lp-demo-head"><span>Çatı onarımı · arsa payına göre</span><b>₺12.000,00</b></div>
+                {[['Daire 1', 20, '₺2.400,00'], ['Daire 2', 17, '₺2.040,00'], ['Daire 3', 24, '₺2.880,00'], ['Daire 4', 17, '₺2.040,00']].map(([d, p, v]) => (
+                  <div key={d} className="lp-demo-row">
+                    <span>{d}</span>
+                    <i><u style={{ width: `${Number(p) * 4}%` }} /></i>
+                    <b>{v}</b>
+                  </div>
+                ))}
+                <small>Kuruş kaybı olmaz: dairelerin toplamı her zaman dağıtılan tutara eşittir.</small>
+              </div>
+            </article>
+
+            <article className="lp-tile big">
+              <div className="lp-tile-text">
+                <div className="lp-ico"><Icon name="alert" /></div>
+                <h3>Gecikme tazminatı kendiliğinden işler</h3>
+                <p>Kat Mülkiyeti Kanunu md. 20’deki aylık %5 oranı, vade gününden ödeme gününe kadar hesaplanır. Oranı ve yöntemi her bina için ayrı belirleyin.</p>
+              </div>
+              <div className="lp-demo" aria-hidden>
+                <div className="lp-calc">
+                  <div><span>Ana borç</span><b>₺1.000,00</b></div>
+                  <div><span>Gecikme</span><b>100 gün</b></div>
+                  <div><span>Oran</span><b>%5 / ay</b></div>
+                </div>
+                <div className="lp-calc-total"><span>Gecikme tazminatı</span><b>₺166,67</b></div>
+                <small>Geç ödenen borcun tazminatı silinmez; ödenene kadar borç olarak kalır.</small>
+              </div>
+            </article>
+
+            {BENTO_SMALL.map((f) => (
+              <article key={f.title} className="lp-tile">
+                <div className="lp-ico"><Icon name={f.icon} /></div>
+                <h3>{f.title}</h3>
+                <p>{f.text}</p>
+              </article>
+            ))}
+          </div>
         </div>
-      </Section>
+      </section>
 
       {/* PORTFÖY */}
       <section className="lp-section alt">
         <div className="lp-wrap lp-split">
           <div>
-            <span className="lp-eyebrow">Yönetim firmaları için</span>
-            <h2>Bütün portföyünüz bir bakışta</h2>
-            <p className="lp-lead">
-              Hangi binada tahsilat düşük, nerede borç birikiyor, hangi kasa ekside? Genel bakış ekranı tüm binalarınızı yan yana
-              gösterir. Tıkladığınız binanın detayına, oradan da dairenin ekstresine saniyeler içinde inersiniz.
-            </p>
+            <SectionHead left eyebrow="Yönetim firmaları için" title="Bütün portföyünüz bir bakışta" sub="Hangi binada tahsilat düşük, nerede borç birikiyor, hangi kasa ekside? Tıkladığınız binanın detayına, oradan da dairenin ekstresine saniyeler içinde inersiniz." />
             <ul className="lp-list">
               <li><Icon name="check" size={18} /> Bina bazında tahsilat oranı ve kasa durumu</li>
               <li><Icon name="check" size={18} /> Tüm binalardaki borçlular tek listede</li>
@@ -368,97 +451,127 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* NASIL ÇALIŞIR */}
-      <Section id="nasil" eyebrow="Nasıl çalışır" title="Dört adımda kullanmaya başlayın">
-        <div className="lp-steps">
-          {STEPS.map(([t, d], i) => (
-            <div key={t} className="lp-step">
-              <div className="lp-step-no">{i + 1}</div>
-              <h3>{t}</h3>
-              <p>{d}</p>
-            </div>
-          ))}
+      {/* SAKİN EKRANI */}
+      <section id="sakin" className="lp-section">
+        <div className="lp-wrap lp-split phone">
+          <PhonePreview />
+          <div>
+            <SectionHead left eyebrow="Sakin ekranı" title="Sakinler de aynı şeffaflığı görür" sub="Her daire sakini telefonundan kendi borcunu, binasının gelir-giderini ve kasa bakiyesini grafiklerle takip eder. “Aidat nereye gidiyor?” sorusu sorulmadan yanıtlanır." />
+            <ul className="lp-list">
+              <li><Icon name="check" size={18} /> Güncel borç, ödeme geçmişi ve gecikme tazminatı</li>
+              <li><Icon name="check" size={18} /> Binanın gelir, gider ve kasa grafikleri</li>
+              <li><Icon name="check" size={18} /> Duyurular anında bildirim olarak düşer, kimin okuduğunu görürsünüz</li>
+              <li><Icon name="check" size={18} /> Arıza ve talep bildirimi telefondan</li>
+            </ul>
+            <Link to="/sakin" className="lp-btn outline">Sakin ekranını deneyin →</Link>
+          </div>
         </div>
-      </Section>
+      </section>
+
+      {/* NASIL ÇALIŞIR */}
+      <section id="nasil" className="lp-section alt">
+        <div className="lp-wrap">
+          <SectionHead eyebrow="Nasıl çalışır" title="Dört adımda kullanmaya başlayın" />
+          <ol className="lp-steps">
+            {STEPS.map(([t, d], i) => (
+              <li key={t}>
+                <span>{String(i + 1).padStart(2, '0')}</span>
+                <h3>{t}</h3>
+                <p>{d}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
 
       {/* KİMLER İÇİN */}
-      <Section id="kimler" eyebrow="Kimler için" title="Tek apartmandan yüzlerce binaya" alt>
-        <div className="lp-audience">
-          {AUDIENCE.map((a) => (
-            <div key={a.title} className="lp-card">
-              <div className="lp-feature-icon"><Icon name={a.icon} /></div>
-              <h3>{a.title}</h3>
-              <p>{a.text}</p>
-              <ul className="lp-list compact">
-                {a.items.map((x) => (
-                  <li key={x}><Icon name="check" size={16} /> {x}</li>
-                ))}
-              </ul>
+      <section id="kimler" className="lp-section">
+        <div className="lp-wrap">
+          <SectionHead eyebrow="Kimler için" title="Tek apartmandan yüzlerce binaya" />
+          <div className="lp-audience">
+            {AUDIENCE.map((a) => (
+              <article key={a.title} className="lp-tile">
+                <div className="lp-ico"><Icon name={a.icon} /></div>
+                <h3>{a.title}</h3>
+                <p>{a.text}</p>
+                <ul className="lp-list compact">
+                  {a.items.map((x) => (
+                    <li key={x}><Icon name="check" size={16} /> {x}</li>
+                  ))}
+                </ul>
+              </article>
+            ))}
+          </div>
+          <div className="lp-road">
+            <div className="lp-road-head"><span className="lp-soon">Yakında</span><b>Yol haritamızdaki sıradaki modüller</b></div>
+            <div className="lp-road-items">
+              {ROADMAP.map((f) => (
+                <div key={f.title}>
+                  <Icon name={f.icon} size={20} />
+                  <div><b>{f.title}</b><span>{f.text}</span></div>
+                </div>
+              ))}
             </div>
-          ))}
+          </div>
         </div>
-      </Section>
-
-      {/* YOL HARİTASI */}
-      <Section eyebrow="Yakında" title="Geliştirmeye devam ediyoruz" sub="Yol haritamızdaki sıradaki modüller.">
-        <div className="lp-features four">
-          {ROADMAP.map((f) => (
-            <div key={f.title} className="lp-feature soon">
-              <div className="lp-feature-icon soft"><Icon name={f.icon} /></div>
-              <h3>{f.title} <span className="lp-soon">Yakında</span></h3>
-              <p>{f.text}</p>
-            </div>
-          ))}
-        </div>
-      </Section>
+      </section>
 
       {/* FİYAT */}
-      <Section id="fiyat" eyebrow="Fiyatlandırma" title="Binanızın büyüklüğüne uygun paket" alt>
-        <div className="lp-plans">
-          {PLANS.map((p) => (
-            <div key={p.name} className={`lp-plan ${p.featured ? 'featured' : ''}`}>
-              {p.featured && <span className="lp-plan-tag">En çok tercih edilen</span>}
-              <h3>{p.name}</h3>
-              <div className="lp-price">{p.price}</div>
-              <small>{p.note}</small>
-              <ul className="lp-list compact">
-                {p.items.map((x) => (
-                  <li key={x}><Icon name="check" size={16} /> {x}</li>
-                ))}
-              </ul>
-              <button className={`lp-btn ${p.featured ? 'primary' : 'outline'} block`} onClick={() => go('demo')}>{p.cta}</button>
-            </div>
-          ))}
+      <section id="fiyat" className="lp-section alt">
+        <div className="lp-wrap">
+          <SectionHead eyebrow="Fiyatlandırma" title="Binanızın büyüklüğüne uygun paket" />
+          <div className="lp-plans">
+            {PLANS.map((p) => (
+              <div key={p.name} className={`lp-plan ${p.featured ? 'featured' : ''}`}>
+                {p.featured && <span className="lp-plan-tag">En çok tercih edilen</span>}
+                <h3>{p.name}</h3>
+                <div className="lp-price">{p.price}</div>
+                <small>{p.note}</small>
+                <ul className="lp-list compact">
+                  {p.items.map((x) => (
+                    <li key={x}><Icon name="check" size={16} /> {x}</li>
+                  ))}
+                </ul>
+                <button className={`lp-btn ${p.featured ? 'primary' : 'outline'} block`} onClick={() => go('demo')}>{p.cta}</button>
+              </div>
+            ))}
+          </div>
         </div>
-      </Section>
+      </section>
 
       {/* SSS */}
-      <Section id="sss" eyebrow="SSS" title="Sık sorulan sorular">
-        <div className="lp-faq">
-          {FAQ.map(([q, a]) => (
-            <details key={q}>
-              <summary>{q}</summary>
-              <p>{a}</p>
-            </details>
-          ))}
+      <section id="sss" className="lp-section">
+        <div className="lp-wrap lp-faq-wrap">
+          <div>
+            <SectionHead left eyebrow="SSS" title="Sık sorulan sorular" sub="Aradığınızı bulamadıysanız demo görüşmesinde birlikte bakalım." />
+            <button className="lp-btn outline" onClick={() => go('demo')}>Bize sorun</button>
+          </div>
+          <div className="lp-faq">
+            {FAQ.map(([q, a]) => (
+              <details key={q}>
+                <summary>{q}</summary>
+                <p>{a}</p>
+              </details>
+            ))}
+          </div>
         </div>
-      </Section>
+      </section>
 
       {/* DEMO */}
-      <section id="demo" className="lp-cta">
-        <div className="lp-wrap lp-cta-in">
-          <div>
-            <h2>Binalarınızı bugün dijitale taşıyın</h2>
-            <p>
-              Size uygun bir zamanda sistemi birlikte inceleyelim. Mevcut Excel kayıtlarınızı aktarmanıza da yardımcı olalım.
-            </p>
-            <ul className="lp-list light">
-              <li><Icon name="check" size={18} /> 30 dakikalık canlı tanıtım</li>
-              <li><Icon name="check" size={18} /> Veri taşıma desteği</li>
-              <li><Icon name="check" size={18} /> Kurulum gerektirmez, tarayıcıdan çalışır</li>
-            </ul>
+      <section id="demo" className="lp-cta-sec">
+        <div className="lp-wrap">
+          <div className="lp-cta">
+            <div>
+              <h2>Binalarınızı bugün dijitale taşıyın</h2>
+              <p>Size uygun bir zamanda sistemi birlikte inceleyelim. Mevcut Excel kayıtlarınızı aktarmanıza da yardımcı olalım.</p>
+              <ul className="lp-list light">
+                <li><Icon name="check" size={18} /> 30 dakikalık canlı tanıtım</li>
+                <li><Icon name="check" size={18} /> Veri taşıma desteği</li>
+                <li><Icon name="check" size={18} /> Kurulum gerektirmez, tarayıcıdan çalışır</li>
+              </ul>
+            </div>
+            <DemoForm />
           </div>
-          <DemoForm />
         </div>
       </section>
 
