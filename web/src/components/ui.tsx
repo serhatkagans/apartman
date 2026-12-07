@@ -1,4 +1,36 @@
 import { useEffect, type ReactNode } from 'react'
+import type { Fund } from '../types'
+import { FUNDS, FUND_HINTS, FUND_LIST } from '../lib/funds'
+
+export function FundTag({ fund }: { fund: Fund }) {
+  return <span className={`fund-tag ${fund}`} title={FUND_HINTS[fund]}>{FUNDS[fund]}</span>
+}
+
+/** İşletme / demirbaş seçimi; altında hangi giderlerin hangi hesaba gittiğini anlatır */
+export function FundSelect({ value, onChange }: { value: Fund; onChange: (f: Fund) => void }) {
+  return (
+    <>
+      <select value={value} onChange={(e) => onChange(e.target.value as Fund)}>
+        {FUND_LIST.map((f) => (
+          <option key={f} value={f}>{FUNDS[f]} hesabı</option>
+        ))}
+      </select>
+      <small className="hint">{FUND_HINTS[value]}</small>
+    </>
+  )
+}
+
+/** Hesap filtresi: Tümü / İşletme / Demirbaş */
+export function FundFilter({ value, onChange }: { value: Fund | ''; onChange: (f: Fund | '') => void }) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value as Fund | '')} aria-label="Hesap">
+      <option value="">Tüm hesaplar</option>
+      {FUND_LIST.map((f) => (
+        <option key={f} value={f}>{FUNDS[f]}</option>
+      ))}
+    </select>
+  )
+}
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => {

@@ -1,5 +1,6 @@
-import type { Building, Charge, Payment, State, Unit } from '../types'
+import type { Building, Charge, Fund, Payment, State, Unit } from '../types'
 import { todayISO } from './format'
+import { FUND_LIST, chargeFund, expenseFund, paymentFund } from './funds'
 
 /** gunluk: her gecikme günü için oran/30 · aylik: yalnızca tamamlanan 30 günlük dönemler */
 export type LateFeeMode = 'gunluk' | 'aylik'
@@ -34,7 +35,11 @@ export interface UnitBalance {
   total: number
   oldestDue: string | null
   items: ChargeStatus[]
+  /** Hesap bazında (işletme / demirbaş) ayrı bakiyeler. Bir hesabın avansı diğerinin borcunu kapatmaz. */
+  funds: Record<Fund, FundBalance>
 }
+
+export type FundBalance = Omit<UnitBalance, 'funds'>
 
 /** Kuruşa çevirir; tüm hesap tam sayı kuruş üzerinden yapılır (küsurat hatası olmasın) */
 const K = (n: number) => Math.round(n * 100)
@@ -57,16 +62,16 @@ function feeK(amountK: number, days: number, rate: number, mode: LateFeeMode) {
  *   bugüne kadar basit (bileşik olmayan) gecikme tazminatı işler (KMK md. 20).
  * - İşlemiş tazminat, ana borç kapandıktan sonra artan ödemeyle kapanır; ödenene kadar borç olarak kalır.
  */
-export function unitBalance(
+function fundBalance(
   unitId: string,
-  charges: Charge[],
-  payments: Payment[],
+  cs: Charge[],
+  ps: Payment[],
   lateFeeRate: number,
-  today = todayISO(),
-  mode: LateFeeMode = 'gunluk',
-): UnitBalance {
-  const cs = charges.filter((c) => c.unitId === unitId).sort((a, b) => a.dueDate.localeCompare(b.dueDate))
-  const ps = payments.filter((p) => p.unitId === unitId).sort((a, b) => a.date.localeCompare(b.date))
+  today: string,
+  mode: LateFeeMode,
+): FundBalance {
+  cs = [...cs].sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+  ps = [...ps].sort((a, b) => a.date.localeCompare(b.date))
   const st = cs.map((c) => ({ c, remK: K(c.amount), feeK: 0 }))
 
   let i = 0
@@ -120,6 +125,52 @@ export function unitBalance(
   }
 }
 
+/** Birden çok hesabın bakiyesini birleştirir (ör. malik hem işletme hem demirbaş öder) */
+export function mergeFunds(unitId: string, parts: FundBalance[]): FundBalance {
+  const sumK = (f: (b: FundBalance) => number) => parts.reduce((s, b) => s + K(f(b)), 0) / 100
+  // Avans bir hesapta kalır, diğerinin borcunu kapatmaz: borçlu hesap varsa yalnızca borçlar toplanır
+  const owing = parts.filter((b) => b.total > 0)
+  const total = owing.length ? owing.reduce((s, b) => s + K(b.total), 0) / 100 : sumK((b) => b.total)
+  const dues = parts.map((b) => b.oldestDue).filter((d): d is string => !!d).sort()
+  return {
+    unitId,
+    charged: sumK((b) => b.charged),
+    paid: sumK((b) => b.paid),
+    debt: sumK((b) => b.debt),
+    upcoming: sumK((b) => b.upcoming),
+    lateFeeAccrued: sumK((b) => b.lateFeeAccrued),
+    lateFeePaid: sumK((b) => b.lateFeePaid),
+    lateFee: sumK((b) => b.lateFee),
+    credit: sumK((b) => b.credit),
+    total: total + 0,
+    oldestDue: dues[0] ?? null,
+    items: parts.flatMap((b) => b.items).sort((a, b) => a.charge.dueDate.localeCompare(b.charge.dueDate)),
+  }
+}
+
+/**
+ * Daire bakiyesi. İşletme ve demirbaş hesapları ayrı ayrı hesaplanır (her birinde FIFO ve tazminat
+ * kendi içinde işler), sonra toplanır. Ayrıntı için `funds` alanına bakın.
+ */
+export function unitBalance(
+  unitId: string,
+  charges: Charge[],
+  payments: Payment[],
+  lateFeeRate: number,
+  today = todayISO(),
+  mode: LateFeeMode = 'gunluk',
+): UnitBalance {
+  const cs = charges.filter((c) => c.unitId === unitId)
+  const ps = payments.filter((p) => p.unitId === unitId)
+  const funds = Object.fromEntries(
+    FUND_LIST.map((f) => [f, fundBalance(unitId, cs.filter((c) => chargeFund(c) === f), ps.filter((p) => paymentFund(p) === f), lateFeeRate, today, mode)]),
+  ) as Record<Fund, FundBalance>
+  return { ...mergeFunds(unitId, FUND_LIST.map((f) => funds[f])), funds }
+}
+
+/** Yalnızca verilen hesapların birleşik bakiyesi (ör. kiracı yalnızca işletmeyi görür) */
+export const pickFunds = (b: UnitBalance, funds: Fund[]): FundBalance => mergeFunds(b.unitId, funds.map((f) => b.funds[f]))
+
 export const balanceOf = (state: State, building: Building, unitId: string) =>
   unitBalance(unitId, state.charges, state.payments, building.lateFeeRate, undefined, building.lateFeeMode)
 
@@ -152,6 +203,12 @@ export function buildingSummary(state: State, building: Building, period: string
   const dueCharged = sum(charges.filter((c) => c.dueDate <= today), (c) => c.amount)
   const totalPaid = sum(payments, (p) => p.amount)
   const totalExpense = sum(expenses, (e) => e.amount)
+  const cashByFund = Object.fromEntries(
+    FUND_LIST.map((f) => [
+      f,
+      round(sum(payments.filter((p) => paymentFund(p) === f), (p) => p.amount) - sum(expenses.filter((e) => expenseFund(e) === f), (e) => e.amount)),
+    ]),
+  ) as Record<Fund, number>
   return {
     unitCount: balances.size,
     debt: debtK / 100,
@@ -164,6 +221,8 @@ export function buildingSummary(state: State, building: Building, period: string
     totalPaid,
     totalExpense,
     cash: round(totalPaid - totalExpense),
+    /** İşletme ve demirbaş kasaları ayrı */
+    cashByFund,
     // Vadesi gelmiş tahakkukların ödenen kısmı; vadesi gelmemiş borca yapılan erken ödeme oranı şişirmez
     collectionRate: dueCharged > 0 ? Math.max(0, Math.min(1, (dueCharged - debtK / 100) / dueCharged)) : 1,
   }

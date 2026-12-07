@@ -15,6 +15,8 @@ import Payments from './pages/Payments'
 import Expenses from './pages/Expenses'
 import Announcements from './pages/Announcements'
 import Requests from './pages/Requests'
+import BankImport from './pages/BankImport'
+import Users from './pages/Users'
 import { Empty } from './components/ui'
 
 export default function App() {
@@ -34,6 +36,8 @@ export default function App() {
             <Route path="giderler" element={<Expenses />} />
             <Route path="duyurular" element={<Announcements />} />
             <Route path="talepler" element={<Requests />} />
+            <Route path="banka" element={<BankImport />} />
+            <Route path="kullanicilar" element={<Users />} />
             <Route path="ayarlar" element={<Settings />} />
             <Route path="makbuz/:id" element={<Receipt />} />
             <Route path="*" element={<Empty>Sayfa bulunamadı.</Empty>} />

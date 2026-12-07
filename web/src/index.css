@@ -379,3 +379,27 @@ select.status.good { background: var(--good-soft); }
 .receipt footer div { display: flex; flex-direction: column; gap: 4px; }
 .receipt footer span { font-size: 12px; color: var(--muted); }
 .receipt-sign { min-width: 180px; border-top: 1px solid var(--ink); padding-top: 8px; text-align: center; }
+
+/* --- Roller, hesaplar, banka aktarımı --- */
+.firm-switch { display: flex; flex-direction: column; gap: 4px; padding: 0 16px 8px; font-size: 11px; color: #8a94ad; }
+.firm-switch select { background: #1f2840; color: #fff; border-color: #2c3756; }
+.sidebar-user > span { flex-wrap: wrap; }
+.sidebar-user small { font-size: 11px; color: #8a94ad; }
+.fund-tag { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.fund-tag.isletme { background: var(--primary-soft); color: var(--primary); }
+.fund-tag.demirbas { background: var(--warn-soft); color: var(--warn); }
+.hint { font-size: 12px; color: var(--muted); line-height: 1.45; }
+.seg { display: inline-flex; border: 1px solid var(--line, #dfe3ec); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: #fff; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; color: inherit; }
+.seg button + button { border-left: 1px solid var(--line, #dfe3ec); }
+.seg button.on { background: var(--primary); color: #fff; }
+.check-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 14px; }
+.bank-drop { border: 2px dashed var(--line, #dfe3ec); border-radius: 12px; padding: 22px; text-align: center; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.bank-drop textarea { width: 100%; font-family: ui-monospace, monospace; font-size: 12px; }
+tr.row-off td { opacity: .5; }
+.conf { font-size: 11px; font-weight: 600; }
+.conf.high { color: var(--good); }
+.conf.mid { color: var(--warn); }
+.conf.low { color: var(--bad); }
+.pw-box { font-family: ui-monospace, monospace; font-size: 26px; letter-spacing: 4px; text-align: center; padding: 14px; background: var(--bg); border-radius: 10px; }
+.alert.good { background: var(--good-soft); color: var(--good); }

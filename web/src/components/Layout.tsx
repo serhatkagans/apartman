@@ -1,24 +1,43 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { useStore } from '../store/Store'
-import AdminLogin, { useAdminSession } from './AdminLogin'
+import { ScopedStore, useStore } from '../store/Store'
+import AdminLogin from './AdminLogin'
 import { Icon, type IconName } from './Icon'
+import { AuthContext, ROLES, can, scopeState, useAdminSession, type Permission } from '../auth/auth'
+import type { State, User } from '../types'
 import '../resident/resident.css'
 
-const NAV: { to: string; label: string; icon: IconName }[] = [
+const NAV: { to: string; label: string; icon: IconName; perm?: Permission }[] = [
   { to: '/panel', label: 'Genel Bakış', icon: 'dashboard' },
   { to: '/panel/binalar', label: 'Binalar & Siteler', icon: 'building' },
   { to: '/panel/borclular', label: 'Borçlu Listesi', icon: 'alert' },
   { to: '/panel/tahsilatlar', label: 'Tahsilatlar', icon: 'income' },
+  { to: '/panel/banka', label: 'Banka Hareketleri', icon: 'bank' },
   { to: '/panel/giderler', label: 'Giderler', icon: 'expense' },
   { to: '/panel/duyurular', label: 'Duyurular', icon: 'megaphone' },
   { to: '/panel/talepler', label: 'Arıza & Talepler', icon: 'wrench' },
+  { to: '/panel/kullanicilar', label: 'Kullanıcılar', icon: 'users', perm: 'users.manage' },
   { to: '/panel/ayarlar', label: 'Ayarlar', icon: 'settings' },
 ]
 
 export default function Layout() {
-  const { state } = useStore()
-  const { user, login, logout } = useAdminSession()
+  const { fullState } = useStore()
+  const { userId, login, logout } = useAdminSession()
+  const [firmFilter, setFirmFilter] = useState('')
+  const user = fullState.users.find((u) => u.id === userId && u.active)
+  const scope = useCallback((s: State) => (user ? scopeState(s, user, firmFilter) : s), [user, firmFilter])
+  if (!user) return <AdminLogin onLogin={login} />
+  return (
+    <AuthContext.Provider value={{ user, logout, firmFilter, setFirmFilter }}>
+      <ScopedStore scope={scope}>
+        <Shell user={user} logout={logout} firmFilter={firmFilter} setFirmFilter={setFirmFilter} />
+      </ScopedStore>
+    </AuthContext.Provider>
+  )
+}
+
+function Shell({ user, logout, firmFilter, setFirmFilter }: { user: User; logout: () => void; firmFilter: string; setFirmFilter: (v: string) => void }) {
+  const { state, fullState } = useStore()
   const [open, setOpen] = useState(false)
   const loc = useLocation()
   const nav = useNavigate()
@@ -27,7 +46,8 @@ export default function Layout() {
   // Detay sayfaları (bina, daire, makbuz): mobilde menü yerine geri butonu
   const isDetail = /^\/panel\/(binalar\/|daire\/|makbuz\/)/.test(loc.pathname)
   const title = loc.pathname.startsWith('/panel/daire/') ? 'Daire' : loc.pathname.startsWith('/panel/makbuz/') ? 'Makbuz' : current?.label ?? 'YönetPro'
-  if (!user) return <AdminLogin onLogin={login} />
+  const nav_ = NAV.filter((n) => !n.perm || can(user, n.perm))
+  const firm = fullState.firms.find((f) => f.id === user.firmId)
 
   return (
     <div className="shell">
@@ -55,8 +75,19 @@ export default function Layout() {
             <small>Site & Apartman Yönetimi</small>
           </div>
         </Link>
+        {user.role === 'superadmin' && (
+          <label className="firm-switch">
+            <span>Görüntülenen firma</span>
+            <select value={firmFilter} onChange={(e) => setFirmFilter(e.target.value)}>
+              <option value="">Tüm firmalar</option>
+              {fullState.firms.map((f) => (
+                <option key={f.id} value={f.id}>{f.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <nav>
-          {NAV.map((n) => (
+          {nav_.map((n) => (
             <NavLink
               key={n.to}
               to={n.to}
@@ -75,7 +106,10 @@ export default function Layout() {
             <Icon name="external" size={14} /> Sakin ekranını aç
           </a>
           <div className="sidebar-user">
-            <span><Icon name="user" size={16} /> {user}</span>
+            <span title={firm?.name}>
+              <Icon name="user" size={16} /> {user.name}
+              <small className="muted"> · {ROLES[user.role]}</small>
+            </span>
             <button className="link" onClick={logout}>Çıkış yap</button>
           </div>
         </div>

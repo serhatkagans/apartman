@@ -1,8 +1,9 @@
 import { useState } from 'react'
 
 /**
- * DEMO oturum: sakin girişi tarayıcıda tutulur ve telefon numarası eşleşmesiyle yapılır.
- * Gerçek sistemde SMS doğrulama kodu (OTP) + sunucu tarafı oturum kullanılmalı.
+ * DEMO oturum: sakin girişi tarayıcıda tutulur; telefon numarası + şifre ile yapılır.
+ * Gerçek sistemde şifre sunucuda hash'lenerek doğrulanmalı ve oturum sunucuda tutulmalı.
+ * (SMS ile doğrulama kodu ücretli olduğu için şimdilik yok; ileride eklenebilir.)
  */
 const KEY = 'sakin-oturum'
 
@@ -33,7 +34,4 @@ export function useResidentSession() {
   return { session, login, logout }
 }
 
-export const normalizePhone = (p: string) => {
-  const d = p.replace(/\D/g, '')
-  return d.startsWith('90') ? d.slice(2) : d.startsWith('0') ? d.slice(1) : d
-}
+export { normalizePhone } from '../auth/auth'

@@ -1,6 +1,7 @@
 import { Link, useParams } from 'react-router-dom'
 import { useStore } from '../store/Store'
-import { PAYMENT_METHODS, fmtDate, payerOf, tl, todayISO, unitLabel } from '../lib/format'
+import { PAYMENT_METHODS, fmtDate, tl, todayISO, unitLabel } from '../lib/format'
+import { FUNDS, paymentFund, responsibleFor } from '../lib/funds'
 import { Empty, PageHead } from '../components/ui'
 import { Icon } from '../components/Icon'
 
@@ -12,7 +13,8 @@ export default function Receipt() {
   const u = p && state.units.find((x) => x.id === p.unitId)
   const b = p && state.buildings.find((x) => x.id === p.buildingId)
   if (!p || !u || !b) return <Empty>Tahsilat bulunamadı. <Link to="/panel/tahsilatlar">Tahsilatlara dön</Link></Empty>
-  const payer = payerOf(u)
+  const fund = paymentFund(p)
+  const payer = responsibleFor(u, fund)
   const no = `${p.date.replace(/-/g, '')}-${p.id.slice(0, 6).toUpperCase()}`
 
   return (
@@ -40,6 +42,7 @@ export default function Receipt() {
           <dt>Daire</dt><dd>{unitLabel(u)}</dd>
           <dt>Ödeyen</dt><dd>{payer.name || '—'}</dd>
           <dt>Ödeme tarihi</dt><dd>{fmtDate(p.date)}</dd>
+          <dt>Hesap</dt><dd>{FUNDS[fund]} hesabı</dd>
           <dt>Ödeme şekli</dt><dd>{PAYMENT_METHODS[p.method]}</dd>
           {p.note && (<><dt>Açıklama</dt><dd>{p.note}</dd></>)}
         </dl>

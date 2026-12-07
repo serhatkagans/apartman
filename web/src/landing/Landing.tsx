@@ -78,7 +78,7 @@ const AUDIENCE: { icon: keyof typeof I; title: string; text: string; items: stri
 const ROADMAP: { icon: keyof typeof I; title: string; text: string }[] = [
   { icon: 'card', title: 'Online aidat ödeme', text: 'Kredi kartıyla ödeme, tahsilat otomatik işlenir.' },
   { icon: 'bank', title: 'Banka entegrasyonu', text: 'Havaleler açıklamadan daireyle eşleştirilir.' },
-  { icon: 'message', title: 'SMS ve push bildirim', text: 'Duyuru ve hatırlatmalar telefona da gider.' },
+  { icon: 'message', title: 'WhatsApp ve uygulama bildirimi', text: 'Duyuru ve borç hatırlatmaları sakinin telefonuna gider.' },
   { icon: 'users', title: 'Rol bazlı erişim', text: 'Firma, bina yöneticisi, denetçi için ayrı yetki.' },
 ]
 

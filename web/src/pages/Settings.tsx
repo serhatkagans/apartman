@@ -1,10 +1,12 @@
 import { useStore } from '../store/Store'
 import { useFeedback } from '../components/feedback'
 import { PageHead } from '../components/ui'
+import { ROLES, useAuth } from '../auth/auth'
 
 export default function Settings() {
   const { state, resetDemo, clearAll } = useStore()
   const { ask, toast } = useFeedback()
+  const { user, can } = useAuth()
 
   const reset = async () => {
     if (!(await ask('Mevcut tüm veriler silinip örnek demo verisi yüklenecek. Devam edilsin mi?', { danger: true, confirmLabel: 'Demo verisini yükle' }))) return
@@ -33,7 +35,15 @@ export default function Settings() {
           Veriler şu an yalnızca bu tarayıcıda saklanır. Tarayıcı verileri temizlenirse kayıtlar da silinir.
         </p>
       </section>
-      <section className="card danger-zone">
+      <section className="card">
+        <div className="card-head"><h2>Hesabım</h2></div>
+        <div className="kv">
+          <span>Ad</span><b>{user.name}</b>
+          <span>Giriş telefonu</span><b>{user.phone}</b>
+          <span>Rol</span><b>{ROLES[user.role]}</b>
+        </div>
+      </section>
+      {can('data.reset') && <section className="card danger-zone">
         <div className="card-head"><h2>Tehlikeli işlemler</h2></div>
         <div className="danger-row">
           <div>
@@ -45,11 +55,11 @@ export default function Settings() {
         <div className="danger-row">
           <div>
             <b>Tüm verileri temizle</b>
-            <p className="muted small">Her şeyi siler ve boş bir panelle başlatır. Geri alınamaz.</p>
+            <p className="muted small">Bina, daire ve finans kayıtlarını siler; firmalar ve kullanıcılar korunur. Geri alınamaz.</p>
           </div>
           <button className="btn danger" onClick={clear}>Tüm verileri temizle</button>
         </div>
-      </section>
+      </section>}
     </>
   )
 }

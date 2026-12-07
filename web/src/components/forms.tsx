@@ -1,8 +1,10 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { useStore } from '../store/Store'
-import type { Building, ChargeType, Expense, Payment, PaymentMethod, Unit } from '../types'
+import type { Building, ChargeType, Expense, Fund, Payment, PaymentMethod, Unit } from '../types'
 import { useFeedback } from './feedback'
-import { BuildingSelect, Field, Modal } from './ui'
+import { BuildingSelect, Field, FundSelect, Modal } from './ui'
+import { useAuth } from '../auth/auth'
+import { FUNDS, defaultFundForCategory, defaultFundForChargeType, expenseFund, paymentFund } from '../lib/funds'
 import {
   BUILDING_KINDS,
   CHARGE_TYPES,
@@ -25,8 +27,11 @@ const num = (v: string) => Number(v.replace(',', '.')) || 0
 export function BuildingModal({ building, onClose }: { building?: Building; onClose: () => void }) {
   const { state, add, update } = useStore()
   const { toast } = useFeedback()
+  const { user } = useAuth()
   const [error, setError] = useState('')
   const [f, setF] = useState({
+    firmId: building?.firmId ?? user.firmId ?? state.firms[0]?.id ?? '',
+    demirbasIban: building?.demirbasIban ?? '',
     name: building?.name ?? '',
     address: building?.address ?? '',
     kind: building?.kind ?? 'apartman',
@@ -57,9 +62,13 @@ export function BuildingModal({ building, onClose }: { building?: Building; onCl
       lateFeeMode: f.lateFeeMode as NonNullable<Building['lateFeeMode']>,
       dueDay: Math.min(28, Math.max(1, num(f.dueDay))),
       iban: f.iban.trim(),
+      demirbasIban: f.demirbasIban.trim() || undefined,
       managerName: f.managerName.trim(),
       managerPhone: f.managerPhone.trim(),
+      // Firma yalnızca süper admin tarafından değiştirilebilir
+      firmId: user.role === 'superadmin' ? f.firmId : (building?.firmId ?? user.firmId ?? undefined),
     }
+    if (!data.firmId) return setError('Bina bir yönetim firmasına bağlı olmalı.')
     if (building) {
       // Blok adları değiştiyse daireleri yeni adlara taşı; dairesi olan blok silinemez
       const units = state.units.filter((u) => u.buildingId === building.id)
@@ -107,6 +116,16 @@ export function BuildingModal({ building, onClose }: { building?: Building; onCl
         <Field label="Bina / Site adı">
           <input required value={f.name} onChange={set('name')} />
         </Field>
+        {user.role === 'superadmin' && (
+          <Field label="Yönetim firması">
+            <select required value={f.firmId} onChange={set('firmId')}>
+              <option value="">Seçiniz…</option>
+              {state.firms.map((x) => (
+                <option key={x.id} value={x.id}>{x.name}</option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label="Tür">
           <select value={f.kind} onChange={set('kind')}>
             {Object.entries(BUILDING_KINDS).map(([k, v]) => (
@@ -146,8 +165,11 @@ export function BuildingModal({ building, onClose }: { building?: Building; onCl
         <Field label="Son ödeme günü (1-28)">
           <input type="number" min={1} max={28} value={f.dueDay} onChange={set('dueDay')} />
         </Field>
-        <Field label="Banka IBAN">
+        <Field label="Banka IBAN (işletme / aidat)">
           <input value={f.iban} onChange={set('iban')} />
+        </Field>
+        <Field label="Demirbaş hesabı IBAN (ayrı hesap varsa)">
+          <input value={f.demirbasIban} onChange={set('demirbasIban')} placeholder="Boşsa ana IBAN kullanılır" />
         </Field>
         <Field label="Bina sorumlusu / yönetici">
           <input value={f.managerName} onChange={set('managerName')} />
@@ -178,22 +200,29 @@ export function UnitModal({ building, unit, onClose }: { building: Building; uni
     arsaPayi: String(unit?.arsaPayi ?? 20),
     ownerName: unit?.owner.name ?? '',
     ownerPhone: unit?.owner.phone ?? '',
+    ownerPassword: '',
     tenantName: unit?.tenant?.name ?? '',
     tenantPhone: unit?.tenant?.phone ?? '',
+    tenantPassword: '',
     payer: unit?.payer ?? 'malik',
   })
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const tenant = f.tenantName.trim() ? { name: f.tenantName.trim(), phone: f.tenantPhone.trim() } : undefined
+    // Şifre alanı boş bırakılırsa mevcut şifre korunur (kiracı değiştiyse eski kiracının şifresi taşınmaz)
+    const sameTenant = unit?.tenant && unit.tenant.phone === f.tenantPhone.trim()
+    const tenant = f.tenantName.trim()
+      ? { name: f.tenantName.trim(), phone: f.tenantPhone.trim(), password: f.tenantPassword || (sameTenant ? unit?.tenant?.password : undefined) }
+      : undefined
+    const sameOwner = unit && unit.owner.phone === f.ownerPhone.trim()
     const data = {
       block: f.block,
       no: f.no.trim(),
       floor: num(f.floor),
       m2: num(f.m2),
       arsaPayi: num(f.arsaPayi),
-      owner: { name: f.ownerName.trim(), phone: f.ownerPhone.trim() },
+      owner: { name: f.ownerName.trim(), phone: f.ownerPhone.trim(), password: f.ownerPassword || (sameOwner ? unit?.owner.password : undefined) },
       tenant,
       payer: (tenant ? f.payer : 'malik') as Unit['payer'],
     }
@@ -231,22 +260,31 @@ export function UnitModal({ building, unit, onClose }: { building: Building; uni
         <Field label="Ad soyad">
           <input value={f.ownerName} onChange={set('ownerName')} />
         </Field>
-        <Field label="Telefon">
+        <Field label="Telefon (sakin girişi)">
           <input value={f.ownerPhone} onChange={set('ownerPhone')} />
+        </Field>
+        <Field label={unit?.owner.password ? 'Yeni giriş şifresi (boş = değişmez)' : 'Giriş şifresi'}>
+          <input value={f.ownerPassword} onChange={set('ownerPassword')} autoComplete="new-password" minLength={4} />
         </Field>
         <div className="form-section span">Kiracı (varsa)</div>
         <Field label="Ad soyad">
           <input value={f.tenantName} onChange={set('tenantName')} />
         </Field>
-        <Field label="Telefon">
+        <Field label="Telefon (sakin girişi)">
           <input value={f.tenantPhone} onChange={set('tenantPhone')} />
         </Field>
         {f.tenantName.trim() && (
-          <Field label="Aidatı ödeyen">
+          <Field label={unit?.tenant?.password ? 'Yeni giriş şifresi (boş = değişmez)' : 'Giriş şifresi'}>
+            <input value={f.tenantPassword} onChange={set('tenantPassword')} autoComplete="new-password" minLength={4} />
+          </Field>
+        )}
+        {f.tenantName.trim() && (
+          <Field label="İşletme giderlerini (aidatı) ödeyen">
             <select value={f.payer} onChange={set('payer')}>
               <option value="malik">Kat maliki</option>
               <option value="kiraci">Kiracı</option>
             </select>
+            <small className="hint">Demirbaş payı her zaman kat malikine yazılır.</small>
           </Field>
         )}
         <div className="form-actions span">
@@ -341,6 +379,7 @@ export function ChargeModal({ building, extra, onClose }: { building: Building; 
   const units = useMemo(() => state.units.filter((u) => u.buildingId === building.id), [state.units, building.id])
   const [period, setPeriod] = useState(currentPeriod())
   const [type, setType] = useState<ChargeType>(extra ? 'ekstra' : 'aidat')
+  const [fund, setFund] = useState<Fund>(extra ? 'demirbas' : 'isletme')
   const [mode, setMode] = useState<'sabit' | 'esit' | 'arsaPayi'>(building.aidatMethod === 'arsaPayi' ? 'arsaPayi' : extra ? 'esit' : 'sabit')
   const [amount, setAmount] = useState(
     extra ? '' : String(building.aidatMethod === 'arsaPayi' ? building.defaultAidat * units.length : building.defaultAidat),
@@ -363,6 +402,7 @@ export function ChargeModal({ building, extra, onClose }: { building: Building; 
         unitId: u.id,
         period,
         type,
+        fund,
         description: description.trim() || CHARGE_TYPES[type],
         amount: amounts.get(u.id) ?? 0,
         dueDate,
@@ -390,11 +430,20 @@ export function ChargeModal({ building, extra, onClose }: { building: Building; 
           <input type="date" required value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
         </Field>
         <Field label="Tür">
-          <select value={type} onChange={(e) => setType(e.target.value as ChargeType)}>
+          <select
+            value={type}
+            onChange={(e) => {
+              setType(e.target.value as ChargeType)
+              setFund(defaultFundForChargeType(e.target.value as ChargeType))
+            }}
+          >
             {Object.entries(CHARGE_TYPES).map(([k, v]) => (
               <option key={k} value={k}>{v}</option>
             ))}
           </select>
+        </Field>
+        <Field label="Hesap (kimden tahsil edilecek)">
+          <FundSelect value={fund} onChange={setFund} />
         </Field>
         <Field label="Açıklama">
           <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={extra ? 'Örn. Çatı onarımı, asansör revizyonu' : ''} required={extra} />
@@ -412,7 +461,7 @@ export function ChargeModal({ building, extra, onClose }: { building: Building; 
         <div className="span preview">
           <div className="preview-head">
             <strong>Önizleme</strong>
-            <span>{units.length} daire · Toplam {tl(total)}</span>
+            <span>{units.length} daire · Toplam {tl(total)} · {fund === 'demirbas' ? 'kat maliklerine' : 'oturanlara'} yazılır</span>
           </div>
           {exists && <div className="alert warn">Bu dönem için aidat tahakkuku zaten mevcut.</div>}
           <div className="preview-list">
@@ -440,6 +489,7 @@ export function SingleChargeModal({ building, unit, onClose }: { building: Build
   const { toast } = useFeedback()
   const [f, setF] = useState({
     type: 'ekstra' as ChargeType,
+    fund: 'demirbas' as Fund,
     period: currentPeriod(),
     dueDate: dueDateFor(currentPeriod(), building.dueDay),
     description: '',
@@ -454,6 +504,7 @@ export function SingleChargeModal({ building, unit, onClose }: { building: Build
       unitId: unit.id,
       period: f.period,
       type: f.type,
+      fund: f.fund,
       description: f.description.trim() || CHARGE_TYPES[f.type],
       amount: num(f.amount),
       dueDate: f.dueDate,
@@ -465,7 +516,7 @@ export function SingleChargeModal({ building, unit, onClose }: { building: Build
     <Modal title={`Ek Ödeme / Borç Ekle — ${unitLabel(unit)}`} onClose={onClose}>
       <form onSubmit={submit} className="form-grid">
         <Field label="Tür">
-          <select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as ChargeType })}>
+          <select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value as ChargeType, fund: defaultFundForChargeType(e.target.value as ChargeType) })}>
             {Object.entries(CHARGE_TYPES).map(([k, v]) => (
               <option key={k} value={k}>{v}</option>
             ))}
@@ -473,6 +524,9 @@ export function SingleChargeModal({ building, unit, onClose }: { building: Build
         </Field>
         <Field label="Tutar (₺)">
           <input type="number" min={0.01} step="0.01" required value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
+        </Field>
+        <Field label="Hesap" span>
+          <FundSelect value={f.fund} onChange={(fund) => setF({ ...f, fund })} />
         </Field>
         <Field label="Dönem">
           <input type="month" required value={f.period} onChange={(e) => setF({ ...f, period: e.target.value, dueDate: dueDateFor(e.target.value, building.dueDay) })} />
@@ -508,16 +562,21 @@ export function PaymentModal({ buildingId, unitId, payment, onClose }: { buildin
   const [date, setDate] = useState(payment?.date ?? todayISO())
   const [method, setMethod] = useState<PaymentMethod>(payment?.method ?? 'havale')
   const [note, setNote] = useState(payment?.note ?? '')
+  const [fundTouched, setFundTouched] = useState(!!payment)
+  const [fundState, setFund] = useState<Fund>(payment ? paymentFund(payment) : 'isletme')
+  // Kullanıcı seçmediyse, borcu olan hesap varsayılır (önce işletme)
+  const fund: Fund = fundTouched || !bal ? fundState : bal.funds.isletme.total > 0 || bal.funds.demirbas.total <= 0 ? 'isletme' : 'demirbas'
+  const fb = bal?.funds[fund]
   const fixedUnitObj = fixedUnit ? state.units.find((u) => u.id === fixedUnit) : undefined
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!uId || num(amount) <= 0) return
     if (payment) {
-      update('payments', payment.id, { date, amount: num(amount), method, note: note.trim() })
+      update('payments', payment.id, { date, amount: num(amount), method, note: note.trim(), fund })
       toast('Tahsilat güncellendi')
     } else {
-      add('payments', { id: uid(), buildingId: bId, unitId: uId, date, amount: num(amount), method, note: note.trim() })
+      add('payments', { id: uid(), buildingId: bId, unitId: uId, date, amount: num(amount), method, note: note.trim(), fund })
       toast('Tahsilat kaydedildi')
     }
     onClose()
@@ -557,14 +616,23 @@ export function PaymentModal({ buildingId, unitId, payment, onClose }: { buildin
             </Field>
           </>
         )}
-        {bal && !payment && (
+        <Field label="Hesap" span>
+          <FundSelect
+            value={fund}
+            onChange={(f) => {
+              setFundTouched(true)
+              setFund(f)
+            }}
+          />
+        </Field>
+        {bal && fb && !payment && (
           <div className="span info-row">
-            <span>Vadesi geçmiş: <b>{tl(bal.debt)}</b></span>
-            <span>Gecikme tazminatı: <b>{tl(bal.lateFee)}</b></span>
-            <span>Vadesi gelmemiş: <b>{tl(bal.upcoming)}</b></span>
-            {bal.total > 0 && (
-              <button type="button" className="btn small" onClick={() => setAmount(String(bal.total))}>
-                Bugünkü borcu doldur ({tl(bal.total)})
+            <span>{FUNDS[fund]} · vadesi geçmiş: <b>{tl(fb.debt)}</b></span>
+            <span>Gecikme tazminatı: <b>{tl(fb.lateFee)}</b></span>
+            <span>Vadesi gelmemiş: <b>{tl(fb.upcoming)}</b></span>
+            {fb.total > 0 && (
+              <button type="button" className="btn small" onClick={() => setAmount(String(fb.total))}>
+                Bugünkü borcu doldur ({tl(fb.total)})
               </button>
             )}
           </div>
@@ -586,7 +654,7 @@ export function PaymentModal({ buildingId, unitId, payment, onClose }: { buildin
           <input value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
         <p className="span muted small">
-          Ödeme önce vadesi en eski ana borca, artan kısım işlemiş gecikme tazminatına sayılır. Tazminat ödeme tarihine göre hesaplanır.
+          Ödeme seçilen hesapta önce vadesi en eski ana borca, artan kısım işlemiş gecikme tazminatına sayılır. İşletme ve demirbaş hesapları birbirinin borcunu kapatmaz.
         </p>
         <div className="form-actions span">
           <button type="button" className="btn ghost" onClick={onClose}>Vazgeç</button>
@@ -609,6 +677,7 @@ export function ExpenseModal({ buildingId, expense, onClose }: { buildingId?: st
     description: expense?.description ?? '',
     supplier: expense?.supplier ?? '',
     amount: expense ? String(expense.amount) : '',
+    fund: (expense ? expenseFund(expense) : defaultFundForCategory(EXPENSE_CATEGORIES[0])) as Fund,
   })
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
   const submit = (e: FormEvent) => {
@@ -633,7 +702,7 @@ export function ExpenseModal({ buildingId, expense, onClose }: { buildingId?: st
           </Field>
         )}
         <Field label="Kategori">
-          <select value={f.category} onChange={set('category')}>
+          <select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value, fund: defaultFundForCategory(e.target.value) })}>
             {[...new Set([...EXPENSE_CATEGORIES, f.category])].map((c) => (
               <option key={c}>{c}</option>
             ))}
@@ -644,6 +713,9 @@ export function ExpenseModal({ buildingId, expense, onClose }: { buildingId?: st
         </Field>
         <Field label="Açıklama" span>
           <input value={f.description} onChange={set('description')} />
+        </Field>
+        <Field label="Hangi hesaptan ödendi" span>
+          <FundSelect value={f.fund} onChange={(fund) => setF({ ...f, fund })} />
         </Field>
         <Field label="Tedarikçi / firma">
           <input value={f.supplier} onChange={set('supplier')} />

@@ -63,15 +63,12 @@ export const payerOf = (u: Unit) => (u.payer === 'kiraci' && u.tenant ? u.tenant
 export const uid = () => crypto.randomUUID()
 
 /** Borçluya gönderilecek WhatsApp hatırlatma linki */
-export function reminderLink(buildingName: string, unit: string, to: Person, amount: number, iban: string) {
-  let phone = to.phone.replace(/\D/g, '')
-  if (phone.startsWith('0')) phone = '9' + phone
-  else if (!phone.startsWith('90')) phone = '90' + phone
+export function reminderLink(buildingName: string, unit: string, to: Person, amount: number, iban: string, what = 'aidat') {
   const text =
-    `Sayın ${to.name}, ${buildingName} ${unit} için ${tl(amount)} tutarında ödenmemiş aidat borcunuz bulunmaktadır.` +
+    `Sayın ${to.name}, ${buildingName} ${unit} için ${tl(amount)} tutarında ödenmemiş ${what} borcunuz bulunmaktadır.` +
     (iban ? ` Ödemenizi ${iban} IBAN numarasına, açıklamaya daire bilginizi yazarak yapabilirsiniz.` : '') +
     ' Ödeme yaptıysanız bu mesajı dikkate almayınız. İyi günler dileriz.'
-  return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`
+  return whatsappLink(to.phone, text)
 }
 
 export const CHARGE_TYPES: Record<string, string> = {
@@ -101,8 +98,18 @@ export const EXPENSE_CATEGORIES = [
   'Tamir/Tadilat',
   'Sigorta',
   'Yönetim Ücreti',
+  'Demirbaş Alımı',
+  'Yapı Onarım / İyileştirme',
   'Diğer',
 ]
+
+/** WhatsApp ile kişiye mesaj linki (ör. sakine giriş şifresini iletmek için) */
+export function whatsappLink(phone: string, text: string) {
+  let p = phone.replace(/\D/g, '')
+  if (p.startsWith('0')) p = '9' + p
+  else if (!p.startsWith('90')) p = '90' + p
+  return `https://wa.me/${p}?text=${encodeURIComponent(text)}`
+}
 
 export const BUILDING_KINDS: Record<string, string> = {
   apartman: 'Apartman',

@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useReducer, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useReducer, type ReactNode } from 'react'
 import type { Collection, State } from '../types'
-import { createSeed, emptyState } from './seed'
+import { createSeed, emptyState, ensureAccounts } from './seed'
 
 
 /**
@@ -39,7 +39,7 @@ function reducer(state: State, a: Action): State {
 function load(): State {
   try {
     const raw = localStorage.getItem(KEY)
-    if (raw) return { ...emptyState(), ...(JSON.parse(raw) as Partial<State>) }
+    if (raw) return ensureAccounts({ ...emptyState(), ...(JSON.parse(raw) as Partial<State>) })
   } catch {
     /* bozuk veri: demo verisiyle başla */
   }
@@ -48,6 +48,8 @@ function load(): State {
 
 interface Ctx {
   state: State
+  /** Kapsam filtresi uygulanmamış tüm veri (giriş kontrolü gibi işler için). Panel sayfaları `state` kullanmalı. */
+  fullState: State
   add: <C extends Collection>(collection: C, ...items: Item<C>[]) => void
   update: <C extends Collection>(collection: C, id: string, patch: Partial<Item<C>>) => void
   remove: (collection: Collection, ...ids: string[]) => void
@@ -82,15 +84,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const ctx: Ctx = {
     state,
+    fullState: state,
     add: (collection, ...items) => dispatch({ type: 'add', collection, items }),
     update: (collection, id, patch) => dispatch({ type: 'update', collection, id, patch }),
     remove: (collection, ...ids) => dispatch({ type: 'remove', collection, ids }),
     resetDemo: () => dispatch({ type: 'replace', state: createSeed() }),
-    clearAll: () =>
-      dispatch({ type: 'replace', state: emptyState() }),
+    // Kullanıcı ve firma kayıtları korunur; aksi halde kimse panele giremez
+    clearAll: () => dispatch({ type: 'replace', state: { ...emptyState(), firms: state.firms, users: state.users } }),
   }
 
   return <StoreContext.Provider value={ctx}>{children}</StoreContext.Provider>
+}
+
+/**
+ * Alt ağaçtaki sayfalara yalnızca `scope` fonksiyonunun bıraktığı veriyi gösterir
+ * (ör. bina yöneticisi yalnızca kendi binasını görür). Yazma işlemleri asıl depoya gider.
+ */
+export function ScopedStore({ scope, children }: { scope: (s: State) => State; children: ReactNode }) {
+  const parent = useStore()
+  const scoped = useMemo(() => scope(parent.state), [scope, parent.state])
+  return <StoreContext.Provider value={{ ...parent, state: scoped }}>{children}</StoreContext.Provider>
 }
 
 // eslint-disable-next-line react-refresh/only-export-components

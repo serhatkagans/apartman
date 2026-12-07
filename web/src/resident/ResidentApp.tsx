@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useStore } from '../store/Store'
-import { balanceOf, buildingBalances } from '../lib/finance'
+import { balanceOf, buildingBalances, buildingSummary, pickFunds } from '../lib/finance'
+import { FUNDS, chargeFund, fundsForRole, paymentFund } from '../lib/funds'
 import { expenseByCategory, monthlyCash, trimLeading } from '../lib/report'
 import { CHARGE_TYPES, PAYMENT_METHODS, addMonths, currentPeriod, fmtDate, fmtDateTime, nowISO, periodLabel, tl, todayISO, uid, unitLabel } from '../lib/format'
 import { BalanceChart, CategoryBars, CategoryTable, ChartCard, IncomeExpenseChart, IncomeExpenseTable, Legend } from '../components/charts'
-import type { Announcement, ServiceRequest } from '../types'
+import type { Announcement, Building, Fund, ServiceRequest } from '../types'
 import ResidentLogin from './ResidentLogin'
-import { useResidentSession } from './session'
+import { normalizePhone, useResidentSession } from './session'
 import './resident.css'
 
 type Tab = 'ozet' | 'finans' | 'duyurular' | 'talepler' | 'hesap'
@@ -57,8 +58,11 @@ function Portal({ unitId, role, onLogout }: { unitId: string; role: 'malik' | 'k
   const [popupDismissed, setPopupDismissed] = useState(false)
 
   const announcements = useMemo(
-    () => state.announcements.filter((a) => a.buildingId === null || a.buildingId === b.id).sort((x, y) => y.date.localeCompare(x.date)),
-    [state.announcements, b.id],
+    () =>
+      state.announcements
+        .filter((a) => a.buildingId === b.id || (a.buildingId === null && (!a.firmId || a.firmId === b.firmId)))
+        .sort((x, y) => y.date.localeCompare(x.date)),
+    [state.announcements, b.id, b.firmId],
   )
   const readSet = useMemo(() => new Set(state.reads.filter((r) => r.unitId === unit.id).map((r) => r.announcementId)), [state.reads, unit.id])
   const unread = announcements.filter((a) => !readSet.has(a.id))
@@ -152,7 +156,7 @@ function Portal({ unitId, role, onLogout }: { unitId: string; role: 'malik' | 'k
       </header>
 
       <main className="rs-main">
-        {tab === 'ozet' && <Overview unitId={unit.id} unread={unread} onGo={go} />}
+        {tab === 'ozet' && <Overview unitId={unit.id} role={role} unread={unread} onGo={go} />}
         {tab === 'finans' && <Finance buildingId={b.id} />}
         {tab === 'duyurular' && <Announcements list={announcements} readSet={readSet} markRead={markRead} />}
         {tab === 'talepler' && <Requests unitId={unit.id} />}
@@ -226,11 +230,15 @@ function Portal({ unitId, role, onLogout }: { unitId: string; role: 'malik' | 'k
 
 /* ---------------- Özet ---------------- */
 
-function Overview({ unitId, unread, onGo }: { unitId: string; unread: Announcement[]; onGo: (t: Tab) => void }) {
+function Overview({ unitId, role, unread, onGo }: { unitId: string; role: 'malik' | 'kiraci'; unread: Announcement[]; onGo: (t: Tab) => void }) {
   const { state } = useStore()
   const unit = state.units.find((u) => u.id === unitId)!
   const b = state.buildings.find((x) => x.id === unit.buildingId)!
-  const bal = balanceOf(state, b, unit.id)
+  const full = balanceOf(state, b, unit.id)
+  // Kiracı yalnızca işletme borcunu, aidatı kiracısı ödeyen malik yalnızca demirbaş borcunu görür
+  const funds = fundsForRole(unit, role)
+  const bal = pickFunds(full, funds)
+  const tenantIsletme = role === 'malik' && !funds.includes('isletme') ? full.funds.isletme : null
   const rows = useMemo(() => trimLeading(monthlyCash(state, b, 6)), [state, b])
   const cur = rows[rows.length - 1]
   const nextDue = bal.items.find((i) => i.remaining > 0 && i.overdueDays === 0 && i.charge.dueDate >= todayISO())
@@ -248,6 +256,11 @@ function Overview({ unitId, unread, onGo }: { unitId: string; unread: Announceme
         ) : (
           <small>{bal.credit > 0 ? `Avans bakiyeniz: ${tl(bal.credit)}` : 'Gecikmiş borcunuz bulunmuyor. Teşekkürler!'}</small>
         )}
+        {funds.length > 1 && bal.total > 0 && (
+          <div className="rs-next">
+            {funds.filter((f) => full.funds[f].total > 0).map((f) => `${FUNDS[f]}: ${tl(full.funds[f].total)}`).join(' · ')}
+          </div>
+        )}
         {nextDue && (
           <div className="rs-next">
             Sıradaki: {periodLabel(nextDue.charge.period)} {CHARGE_TYPES[nextDue.charge.type].toLocaleLowerCase('tr')} ·{' '}
@@ -256,7 +269,19 @@ function Overview({ unitId, unread, onGo }: { unitId: string; unread: Announceme
         )}
       </section>
 
-      <PayInfo iban={b.iban} desc={`${b.name} ${unitLabel(unit)} aidat`} />
+      {tenantIsletme && (
+        <section className="rs-card">
+          <h2>Kiracınızın aidat durumu</h2>
+          <p className="muted small">
+            İşletme giderlerini (aidat) kiracınız ödüyor. Kanunen bu borçtan siz de sorumlusunuz (KMK md. 22).
+          </p>
+          <div className="rs-kpis">
+            <Kpi label="Gecikmiş aidat" value={tl(Math.max(0, tenantIsletme.total))} strong={tenantIsletme.total > 0} />
+          </div>
+        </section>
+      )}
+
+      <PayInfos b={b} funds={funds} desc={`${b.name} ${unitLabel(unit)}`} />
 
       {unread.length > 0 && (
         <button className="rs-card rs-unread" onClick={() => onGo('duyurular')}>
@@ -294,7 +319,21 @@ function Kpi({ label, value, strong }: { label: string; value: ReactNode; strong
   )
 }
 
-function PayInfo({ iban, desc }: { iban: string; desc: string }) {
+/** Demirbaş için ayrı hesap tanımlıysa her hesabın ödeme bilgisi ayrı gösterilir */
+function PayInfos({ b, funds, desc }: { b: Building; funds: Fund[]; desc: string }) {
+  if (b.demirbasIban && funds.includes('demirbas')) {
+    return (
+      <>
+        {funds.includes('isletme') && <PayInfo title="Aidat (işletme) ödemesi" iban={b.iban} desc={`${desc} aidat`} />}
+        <PayInfo title="Demirbaş ödemesi" iban={b.demirbasIban} desc={`${desc} demirbaş`} />
+      </>
+    )
+  }
+  const what = funds.length === 1 && funds[0] === 'demirbas' ? 'demirbaş' : 'aidat'
+  return <PayInfo iban={b.iban} desc={`${desc} ${what}`} />
+}
+
+function PayInfo({ iban, desc, title = 'Ödeme bilgileri' }: { iban: string; desc: string; title?: string }) {
   const [copied, setCopied] = useState('')
   if (!iban) return null
   const copy = async (text: string, what: string) => {
@@ -308,7 +347,7 @@ function PayInfo({ iban, desc }: { iban: string; desc: string }) {
   }
   return (
     <section className="rs-card rs-pay">
-      <h2>Ödeme bilgileri</h2>
+      <h2>{title}</h2>
       <div className="rs-pay-row">
         <div>
           <span>IBAN</span>
@@ -355,6 +394,7 @@ function Finance({ buildingId }: { buildingId: string }) {
     if (x.debt > 0) debtors++
   }
   const charged = inRange.reduce((s, r) => s + r.chargedDue, 0)
+  const summary = buildingSummary(state, b, currentPeriod())
   const recent = state.expenses
     .filter((e) => e.buildingId === b.id)
     .sort((x, y) => y.date.localeCompare(x.date))
@@ -382,6 +422,8 @@ function Finance({ buildingId }: { buildingId: string }) {
         <Kpi label={`${rangeLabel} net`} value={tl(income - expense)} />
         <Kpi label="Tahsilat oranı" value={charged ? `%${Math.min(100, Math.round((income / charged) * 100))}` : '—'} />
         <Kpi label="Binanın toplam gecikmiş alacağı" value={`${tl(debt)} · ${debtors} daire`} />
+        <Kpi label="İşletme kasası" value={tl(summary.cashByFund.isletme)} />
+        <Kpi label="Demirbaş kasası" value={tl(summary.cashByFund.demirbas)} />
       </div>
 
       <ChartCard
@@ -562,12 +604,15 @@ function Account({ unitId, role, onLogout }: { unitId: string; role: 'malik' | '
   const { state } = useStore()
   const unit = state.units.find((u) => u.id === unitId)!
   const b = state.buildings.find((x) => x.id === unit.buildingId)!
-  const bal = balanceOf(state, b, unit.id)
-  const payments = state.payments.filter((p) => p.unitId === unit.id)
+  const funds = fundsForRole(unit, role)
+  const bal = pickFunds(balanceOf(state, b, unit.id), funds)
+  const two = funds.length > 1
+  const payments = state.payments.filter((p) => p.unitId === unit.id && funds.includes(paymentFund(p)))
   type Row = { id: string; date: string; text: string; amount: number; kind: 'c' | 'p' }
+  const fundSuffix = (f: Fund) => (two ? ` · ${FUNDS[f]}` : '')
   const rows: Row[] = [
-    ...bal.items.map((i) => ({ id: i.charge.id, date: i.charge.dueDate, text: `${periodLabel(i.charge.period)} ${CHARGE_TYPES[i.charge.type]}`, amount: i.charge.amount, kind: 'c' as const })),
-    ...payments.map((p) => ({ id: p.id, date: p.date, text: `Ödeme · ${PAYMENT_METHODS[p.method]}`, amount: p.amount, kind: 'p' as const })),
+    ...bal.items.map((i) => ({ id: i.charge.id, date: i.charge.dueDate, text: `${periodLabel(i.charge.period)} ${CHARGE_TYPES[i.charge.type]}${fundSuffix(chargeFund(i.charge))}`, amount: i.charge.amount, kind: 'c' as const })),
+    ...payments.map((p) => ({ id: p.id, date: p.date, text: `Ödeme · ${PAYMENT_METHODS[p.method]}${fundSuffix(paymentFund(p))}`, amount: p.amount, kind: 'p' as const })),
   ].sort((x, y) => y.date.localeCompare(x.date) || (x.kind === 'p' ? -1 : 1))
   const open = bal.items.filter((i) => i.remaining > 0)
 
@@ -590,7 +635,7 @@ function Account({ unitId, role, onLogout }: { unitId: string; role: 'malik' | '
             {open.map((i) => (
               <li key={i.charge.id}>
                 <div>
-                  <b>{periodLabel(i.charge.period)} {CHARGE_TYPES[i.charge.type]}</b>
+                  <b>{periodLabel(i.charge.period)} {CHARGE_TYPES[i.charge.type]}{fundSuffix(chargeFund(i.charge))}</b>
                   <span>
                     Son gün {fmtDate(i.charge.dueDate)}
                     {i.overdueDays > 0 && <> · <em className="bad">{i.overdueDays} gün gecikme (+{tl(i.lateFee)})</em></>}
@@ -603,7 +648,7 @@ function Account({ unitId, role, onLogout }: { unitId: string; role: 'malik' | '
         </section>
       )}
 
-      <PayInfo iban={b.iban} desc={`${b.name} ${unitLabel(unit)} aidat`} />
+      <PayInfos b={b} funds={funds} desc={`${b.name} ${unitLabel(unit)}`} />
 
       <section className="rs-card">
         <h2>Hesap hareketleri</h2>
@@ -628,8 +673,11 @@ function Account({ unitId, role, onLogout }: { unitId: string; role: 'malik' | '
           <span>Brüt alan</span><b>{unit.m2} m²</b>
           <span>Arsa payı</span><b>{unit.arsaPayi}</b>
           <span>Giriş yapan</span><b>{role === 'kiraci' ? 'Kiracı' : 'Kat maliki'}</b>
+          <span>Sorumlu olduğunuz</span><b>{funds.map((f) => FUNDS[f]).join(' + ')} giderleri</b>
         </div>
       </section>
+
+      <ChangePassword unitId={unit.id} role={role} />
 
       {(b.managerName || b.managerPhone) && (
         <section className="rs-card">
@@ -652,5 +700,56 @@ function Account({ unitId, role, onLogout }: { unitId: string; role: 'malik' | '
         <Ico n="out" s={18} /> Çıkış yap
       </button>
     </>
+  )
+}
+
+/* ---------------- Şifre değiştir ---------------- */
+
+function ChangePassword({ unitId, role }: { unitId: string; role: 'malik' | 'kiraci' }) {
+  const { state, update } = useStore()
+  const unit = state.units.find((u) => u.id === unitId)!
+  const person = role === 'kiraci' && unit.tenant ? unit.tenant : unit.owner
+  const [f, setF] = useState({ current: '', next: '', again: '' })
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (f.current !== person.password) return setMsg({ ok: false, text: 'Mevcut şifre hatalı.' })
+    if (f.next.length < 4) return setMsg({ ok: false, text: 'Yeni şifre en az 4 karakter olmalı.' })
+    if (f.next !== f.again) return setMsg({ ok: false, text: 'Yeni şifreler aynı değil.' })
+    // Aynı telefon başka dairelerde de kayıtlıysa şifre hepsinde birlikte değişir
+    const phone = normalizePhone(person.phone)
+    for (const u of state.units) {
+      const patch: Partial<typeof u> = {}
+      if (normalizePhone(u.owner.phone) === phone) patch.owner = { ...u.owner, password: f.next }
+      if (u.tenant && normalizePhone(u.tenant.phone) === phone) patch.tenant = { ...u.tenant, password: f.next }
+      if (patch.owner || patch.tenant) update('units', u.id, patch)
+    }
+    setF({ current: '', next: '', again: '' })
+    setMsg({ ok: true, text: 'Şifreniz değiştirildi.' })
+  }
+
+  return (
+    <form className="rs-card rs-form" onSubmit={submit}>
+      <h2>Şifremi değiştir</h2>
+      <label>
+        Mevcut şifre
+        <input type="password" autoComplete="current-password" required value={f.current} onChange={(e) => setF({ ...f, current: e.target.value })} />
+      </label>
+      <div className="rs-form-2">
+        <label>
+          Yeni şifre
+          <input type="password" autoComplete="new-password" required value={f.next} onChange={(e) => setF({ ...f, next: e.target.value })} />
+        </label>
+        <label>
+          Yeni şifre (tekrar)
+          <input type="password" autoComplete="new-password" required value={f.again} onChange={(e) => setF({ ...f, again: e.target.value })} />
+        </label>
+      </div>
+      {msg && <div className={`alert ${msg.ok ? 'good' : 'bad'}`}>{msg.text}</div>}
+      <div className="rs-form-actions">
+        <button className="btn primary">Şifreyi değiştir</button>
+      </div>
+    </form>
   )
 }

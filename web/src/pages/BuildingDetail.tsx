@@ -9,14 +9,15 @@ import {
   PAYMENT_METHODS,
   currentPeriod,
   fmtDate,
-  payerOf,
   periodLabel,
   tl,
   unitLabel,
 } from '../lib/format'
-import { Badge, Empty, PageHead, Stat } from '../components/ui'
+import { Badge, Empty, FundTag, PageHead, Stat } from '../components/ui'
+import { useAuth } from '../auth/auth'
+import { FUNDS, FUND_LIST, chargeFund, expenseFund, paymentFund, responsibleFor } from '../lib/funds'
 import { BuildingModal, BulkUnitModal, ChargeModal, ExpenseModal, PaymentModal, UnitModal } from '../components/forms'
-import type { Expense, Payment, Unit } from '../types'
+import type { Expense, Fund, Payment, Unit } from '../types'
 import { expenseByCategory, monthlyCash, trimLeading } from '../lib/report'
 import { BalanceChart, CategoryBars, CategoryTable, ChartCard, IncomeExpenseChart, IncomeExpenseTable, Legend } from '../components/charts'
 
@@ -35,6 +36,8 @@ export default function BuildingDetail() {
   const [editUnit, setEditUnit] = useState<Unit | undefined>()
   const [q, setQ] = useState('')
   const [onlyDebtors, setOnlyDebtors] = useState(false)
+  const [kasaFund, setKasaFund] = useState<Fund | ''>('')
+  const { can } = useAuth()
 
   const balances = useMemo(() => (b ? buildingBalances(state, b) : new Map()), [state, b])
   if (!b) return <Empty>Bina bulunamadı. <Link to="/panel/binalar">Geri dön</Link></Empty>
@@ -75,10 +78,11 @@ export default function BuildingDetail() {
   }
 
   // Tahakkuk grupları (dönem + tür + açıklama)
-  const groups = new Map<string, { period: string; type: string; description: string; dueDate: string; ids: string[]; total: number }>()
+  const groups = new Map<string, { period: string; type: string; fund: Fund; description: string; dueDate: string; ids: string[]; total: number }>()
   for (const c of charges) {
-    const k = `${c.period}|${c.type}|${c.description}`
-    const g = groups.get(k) ?? { period: c.period, type: c.type, description: c.description, dueDate: c.dueDate, ids: [], total: 0 }
+    const fund = chargeFund(c)
+    const k = `${c.period}|${c.type}|${fund}|${c.description}`
+    const g = groups.get(k) ?? { period: c.period, type: c.type, fund, description: c.description, dueDate: c.dueDate, ids: [], total: 0 }
     g.ids.push(c.id)
     g.total = round(g.total + c.amount)
     groups.set(k, g)
@@ -86,8 +90,8 @@ export default function BuildingDetail() {
   const chargeGroups = [...groups.values()].sort((x, y) => y.period.localeCompare(x.period))
 
   // Kasa: son 12 ay
-  const kasa = trimLeading(monthlyCash(state, b, 12))
-  const cats = expenseByCategory(state, b, kasa[0].period)
+  const kasa = trimLeading(monthlyCash(state, b, 12, kasaFund || undefined))
+  const cats = expenseByCategory(state, b, kasa[0].period, kasaFund || undefined)
 
   const filteredUnits = units.filter((u) => {
     const bal = balances.get(u.id)
@@ -108,7 +112,7 @@ export default function BuildingDetail() {
         actions={
           <>
             <button className="btn" onClick={() => setModal('edit')}>Düzenle</button>
-            <button className="btn danger ghost" onClick={deleteBuilding}>Sil</button>
+            {can('building.delete') && <button className="btn danger ghost" onClick={deleteBuilding}>Sil</button>}
           </>
         }
       />
@@ -117,7 +121,15 @@ export default function BuildingDetail() {
         <Stat label="Vadesi geçmiş borç" value={tl(s.debt)} tone={s.debt > 0 ? 'bad' : undefined} hint={`${s.debtors} borçlu daire`} />
         <Stat label="Ödenmemiş tazminat" value={tl(s.lateFee)} hint={`Aylık %${b.lateFeeRate} · ${b.lateFeeMode === 'aylik' ? 'tam ay' : 'gün esası'}`} />
         <Stat label="Bu ay tahsilat" value={tl(s.periodPaid)} hint={`Tahakkuk: ${tl(s.periodCharged)}`} />
-        <Stat label="Kasa" value={tl(s.cash)} tone={s.cash < 0 ? 'bad' : undefined} />
+        {FUND_LIST.map((f) => (
+          <Stat
+            key={f}
+            label={`${FUNDS[f]} kasası`}
+            value={tl(s.cashByFund[f])}
+            tone={s.cashByFund[f] < 0 ? 'bad' : undefined}
+            hint={f === 'demirbas' ? 'Kat maliklerinden · yatırım' : 'Oturanlardan · günlük giderler'}
+          />
+        ))}
       </div>
 
       <div className="tabs">
@@ -224,9 +236,9 @@ export default function BuildingDetail() {
             </thead>
             <tbody>
               {chargeGroups.map((g) => (
-                <tr key={`${g.period}${g.type}${g.description}`}>
+                <tr key={`${g.period}${g.type}${g.fund}${g.description}`}>
                   <td>{periodLabel(g.period)}</td>
-                  <td><Badge>{CHARGE_TYPES[g.type]}</Badge></td>
+                  <td><Badge>{CHARGE_TYPES[g.type]}</Badge> <FundTag fund={g.fund} /></td>
                   <td className="hide-m">{g.description}</td>
                   <td className="hide-m">{fmtDate(g.dueDate)}</td>
                   <td className="num hide-m">{g.ids.length}</td>
@@ -259,6 +271,7 @@ export default function BuildingDetail() {
                 <th>Tarih</th>
                 <th>Daire</th>
                 <th className="hide-m">Ödeyen</th>
+                <th className="hide-m">Hesap</th>
                 <th className="hide-m">Şekil</th>
                 <th className="hide-m">Not</th>
                 <th className="num">Tutar</th>
@@ -272,7 +285,8 @@ export default function BuildingDetail() {
                   <tr key={p.id}>
                     <td>{fmtDate(p.date)}</td>
                     <td>{u ? <Link to={`/panel/daire/${u.id}`}>{unitLabel(u)}</Link> : '-'}</td>
-                    <td className="hide-m">{u ? payerOf(u).name : '-'}</td>
+                    <td className="hide-m">{u ? responsibleFor(u, paymentFund(p)).name : '-'}</td>
+                    <td className="hide-m"><FundTag fund={paymentFund(p)} /></td>
                     <td className="hide-m">{PAYMENT_METHODS[p.method]}</td>
                     <td className="muted hide-m">{p.note}</td>
                     <td className="num">{tl(p.amount)}</td>
@@ -311,7 +325,7 @@ export default function BuildingDetail() {
               {expenses.map((e) => (
                 <tr key={e.id}>
                   <td>{fmtDate(e.date)}</td>
-                  <td><Badge>{e.category}</Badge></td>
+                  <td><Badge>{e.category}</Badge> <FundTag fund={expenseFund(e)} /></td>
                   <td className="hide-m">{e.description}</td>
                   <td className="muted hide-m">{e.supplier}</td>
                   <td className="num">{tl(e.amount)}</td>
@@ -329,6 +343,16 @@ export default function BuildingDetail() {
 
       {tab === 'kasa' && (
         <>
+          <div className="row" style={{ marginBottom: 12 }}>
+            <div className="seg" role="group" aria-label="Hesap">
+              {([['', 'Tüm kasalar'], ['isletme', 'İşletme'], ['demirbas', 'Demirbaş']] as [Fund | '', string][]).map(([k, v]) => (
+                <button key={k} className={kasaFund === k ? 'on' : ''} onClick={() => setKasaFund(k)}>{v}</button>
+              ))}
+            </div>
+            <span className="muted small">
+              İşletme ve demirbaş kasaları ayrı tutulur: demirbaş tahsilatı yalnızca demirbaş harcamalarında kullanılır (KMK md. 20, 22).
+            </span>
+          </div>
           <ChartCard
             title="Aylık gelir ve gider"
             sub="Aylık · gelir = tahsilatlar"

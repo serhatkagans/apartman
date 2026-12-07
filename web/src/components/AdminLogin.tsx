@@ -1,36 +1,22 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { DEMO_ADMINS } from '../config/demoAccounts'
+import { useStore } from '../store/Store'
+import { findAdmin } from '../auth/auth'
 
-const KEY = 'yonetici-oturum'
-
-/** DEMO yönetici oturumu (tarayıcıda). Backend'de sunucu oturumu/JWT ile değiştirilecek. */
-export function useAdminSession() {
-  const [user, setUser] = useState<string | null>(() => localStorage.getItem(KEY))
-  return {
-    user,
-    login: (u: string) => {
-      localStorage.setItem(KEY, u)
-      setUser(u)
-    },
-    logout: () => {
-      localStorage.removeItem(KEY)
-      setUser(null)
-    },
-  }
-}
-
-export default function AdminLogin({ onLogin }: { onLogin: (username: string) => void }) {
-  const [username, setUsername] = useState('')
+/** Panel girişi: telefon numarası + şifre (SMS yok) */
+export default function AdminLogin({ onLogin }: { onLogin: (userId: string) => void }) {
+  const { fullState } = useStore()
+  const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [show, setShow] = useState(false)
   const [error, setError] = useState('')
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const u = DEMO_ADMINS.find((a) => a.username === username.trim().toLocaleLowerCase('tr') && a.password === password)
-    if (!u) return setError('Kullanıcı adı veya şifre hatalı.')
-    onLogin(u.username)
+    const u = findAdmin(fullState.users, identifier, password)
+    if (u === 'inactive') return setError('Hesabınız pasif durumda. Firma yöneticinizle iletişime geçin.')
+    if (!u) return setError('Telefon numarası veya şifre hatalı.')
+    onLogin(u.id)
   }
 
   return (
@@ -43,8 +29,8 @@ export default function AdminLogin({ onLogin }: { onLogin: (username: string) =>
         <p className="muted">Yönetim firması ve bina yöneticileri için panel.</p>
         <form onSubmit={submit} className="rs-form">
           <label>
-            Kullanıcı adı
-            <input autoComplete="username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} required />
+            Telefon numarası
+            <input type="tel" inputMode="tel" autoComplete="username" placeholder="05xx xxx xx xx" value={identifier} onChange={(e) => setIdentifier(e.target.value)} required />
           </label>
           <label>
             Şifre

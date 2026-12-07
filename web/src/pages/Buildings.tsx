@@ -5,10 +5,12 @@ import { buildingSummary } from '../lib/finance'
 import { BUILDING_KINDS, currentPeriod, tl } from '../lib/format'
 import { Badge, Empty, PageHead, Progress } from '../components/ui'
 import { BuildingModal } from '../components/forms'
+import { useAuth } from '../auth/auth'
 
 export default function Buildings() {
   const { state } = useStore()
   const [open, setOpen] = useState(false)
+  const { can } = useAuth()
   const [q, setQ] = useState('')
   const period = currentPeriod()
   const list = state.buildings.filter((b) => (b.name + b.address).toLocaleLowerCase('tr').includes(q.toLocaleLowerCase('tr')))
@@ -21,7 +23,7 @@ export default function Buildings() {
         actions={
           <>
             <input className="search" placeholder="Ara…" value={q} onChange={(e) => setQ(e.target.value)} />
-            <button className="btn primary" onClick={() => setOpen(true)}>+ Yeni Bina</button>
+            {can('building.create') && <button className="btn primary" onClick={() => setOpen(true)}>+ Yeni Bina</button>}
           </>
         }
       />
@@ -45,8 +47,10 @@ export default function Buildings() {
                   <b>{b.aidatMethod === 'arsaPayi' ? 'Arsa payına göre' : `${tl(b.defaultAidat)} / daire`}</b>
                   <span>Toplam borç</span>
                   <b className={s.debt > 0 ? 'bad' : ''}>{tl(s.debt)}</b>
-                  <span>Kasa</span>
-                  <b>{tl(s.cash)}</b>
+                  <span>İşletme kasası</span>
+                  <b>{tl(s.cashByFund.isletme)}</b>
+                  <span>Demirbaş kasası</span>
+                  <b>{tl(s.cashByFund.demirbas)}</b>
                 </div>
                 <Progress value={s.collectionRate} />
               </Link>

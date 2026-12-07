@@ -3,20 +3,22 @@ import { useStore } from '../store/Store'
 import { useFeedback } from '../components/feedback'
 import { currentPeriod, fmtDate, tl, todayISO } from '../lib/format'
 import { downloadCsv } from '../lib/csv'
-import { Badge, BuildingSelect, Empty, PageHead, Stat } from '../components/ui'
+import { Badge, BuildingSelect, Empty, FundFilter, FundTag, PageHead, Stat } from '../components/ui'
+import { FUNDS, FUND_LIST, expenseFund } from '../lib/funds'
 import { ExpenseModal } from '../components/forms'
-import type { Expense } from '../types'
+import type { Expense, Fund } from '../types'
 
 export default function Expenses() {
   const { state, remove } = useStore()
   const { del } = useFeedback()
   const [bId, setBId] = useState('')
   const [month, setMonth] = useState(currentPeriod())
+  const [fund, setFund] = useState<Fund | ''>('')
   const [open, setOpen] = useState(false)
   const [edit, setEdit] = useState<Expense | null>(null)
   const bMap = new Map(state.buildings.map((b) => [b.id, b]))
   const list = state.expenses
-    .filter((e) => (!bId || e.buildingId === bId) && (!month || e.date.startsWith(month)))
+    .filter((e) => (!bId || e.buildingId === bId) && (!month || e.date.startsWith(month)) && (!fund || expenseFund(e) === fund))
     .sort((a, b) => b.date.localeCompare(a.date))
   const total = list.reduce((s, e) => s + e.amount, 0)
   const byCat = new Map<string, number>()
@@ -31,14 +33,15 @@ export default function Expenses() {
           <>
             <BuildingSelect value={bId} onChange={setBId} buildings={state.buildings} allLabel="Tüm binalar" />
             <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Dönem" />
+            <FundFilter value={fund} onChange={setFund} />
             <button
               className="btn"
               disabled={!list.length}
               onClick={() =>
                 downloadCsv(
                   `giderler-${todayISO()}.csv`,
-                  ['Tarih', 'Bina', 'Kategori', 'Açıklama', 'Tedarikçi', 'Tutar'],
-                  list.map((e) => [fmtDate(e.date), bMap.get(e.buildingId)?.name ?? '', e.category, e.description, e.supplier, e.amount]),
+                  ['Tarih', 'Bina', 'Hesap', 'Kategori', 'Açıklama', 'Tedarikçi', 'Tutar'],
+                  list.map((e) => [fmtDate(e.date), bMap.get(e.buildingId)?.name ?? '', FUNDS[expenseFund(e)], e.category, e.description, e.supplier, e.amount]),
                 )
               }
             >
@@ -50,6 +53,9 @@ export default function Expenses() {
       />
       <div className="stats">
         <Stat label="Toplam gider" value={tl(total)} hint={`${list.length} kayıt`} />
+        {FUND_LIST.map((f) => (
+          <Stat key={f} label={`${FUNDS[f]} hesabından`} value={tl(list.filter((e) => expenseFund(e) === f).reduce((s, e) => s + e.amount, 0))} />
+        ))}
         {top.map(([c, v]) => (
           <Stat key={c} label={c} value={tl(v)} />
         ))}
@@ -68,7 +74,7 @@ export default function Expenses() {
                   <td>{fmtDate(e.date)}</td>
                   <td className="hide-m">{bMap.get(e.buildingId)?.name}</td>
                   <td>
-                    <Badge>{e.category}</Badge>
+                    <Badge>{e.category}</Badge> <FundTag fund={expenseFund(e)} />
                     <div className="muted small show-m">{bMap.get(e.buildingId)?.name}</div>
                   </td>
                   <td className="hide-m">{e.description}</td>
